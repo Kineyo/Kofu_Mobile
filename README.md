@@ -47,15 +47,9 @@ Experimento Nori coordina dos roles especializados a través de `ModelPoolManage
 
 ---
 
-## 📱 Ediciones Especializadas por Nodo Tecnológico (GitHub Actions CI/CD)
+## 📱 Compilación Universal ARM64 (GitHub Actions CI/CD)
 
-Para maximizar la compatibilidad desde Android 5.0 hasta teléfonos insignia de frontera y aprovechar cada microarquitectura ARMv8 sin `SIGILL`, **Experimento Nori** compila **3 ediciones especializadas** (con coexistencia *side-by-side* `com.kofu.nori`):
-
-| Edición (`productFlavor`) | Rango Android | Nodo e ISA ARMv8 | Motor y Capacidades |
-| :--- | :--- | :--- | :--- |
-| **`node7nm`** *(Legacy)* | Android 5.0 – 7.x (API 21+) | `7nm–14nm` • `armv8-a` universal | `llama.cpp` ARM64 (`n_ctx <= 1024`, LMK guard `300 MB`) |
-| **`node5nm`** *(Mainstream)* | Android 8.0 – 15.0 (API 26–35) | `5nm / 4nm` • `armv8.2-a+dotprod+fp16` | **LiteRT-LM GPU (`litertlm-android:0.20.1`)** + `llama.cpp` LoRA Hot-Swap (`16 KB` aligned) |
-| **`frontierSub5nm`** *(Frontera)* | Android 14+ / 16+ Flagship (API 34–35+) | `<5nm (3nm/2nm)` • `armv8.6-a+dotprod+fp16+i8mm` | **LiteRT-LM GPU** + `llama.cpp` i8mm matriz + contexto extendido (`16 KB` aligned) |
+**Experimento Nori** (`com.kofu.nori`, coexistencia *side-by-side* con Kofu Mobile) compila una **edición universal ARM64 (`arm64-v8a`, Android 8.0–16+)** optimizada para Adreno GPU + CPU ARM64 (`LiteRT-LM 0.19.1` + `llama.cpp` C++20 con alineación de página de `16 KB` para Android 15+) mediante `.github/workflows/nori-release.yml` y `.github/workflows/ci.yml`.
 
 ---
 
@@ -72,14 +66,14 @@ Para maximizar la compatibilidad desde Android 5.0 hasta teléfonos insignia de 
 git clone -b experimento-nori https://github.com/Kineyo/Kofu_Mobile.git Experimento_Nori
 cd Experimento_Nori/Kofu_Assistant
 
-# Tests unitarios JVM (flavors 5nm y 7nm)
+# Tests unitarios JVM (5nm LiteRT + 7nm Stub)
 ./gradlew testNode5nmDebugUnitTest testNode7nmDebugUnitTest --no-daemon
 
-# Compilar las 3 ediciones Release + 5nm Debug
-./gradlew assembleNode7nmRelease assembleNode5nmRelease assembleFrontierSub5nmRelease assembleNode5nmDebug --no-daemon
+# Compilar APK Universal ARM64 Release
+./gradlew assembleNode5nmRelease --no-daemon
 ```
 
-Los artefactos oficiales y sumas `SHA256SUMS.txt` se generan automáticamente en GitHub Actions al etiquetar con `nori-v*` (ej. `nori-v3.0.0`).
+El APK universal (`nori-v3.0.0-universal-arm64-v8a-release.apk`) y `SHA256SUMS.txt` se generan automáticamente en GitHub Actions al etiquetar con `nori-*` (ej. `nori-v3.0.0`).
 
 ---
 

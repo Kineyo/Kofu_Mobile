@@ -1,12 +1,9 @@
-name: Build & Release Experimento Nori (3 Silicon Editions)
+name: Build & Release Experimento Nori (Universal ARM64)
 
 on:
   push:
-    branches:
-      - experimento-nori
     tags:
       - 'nori-*'
-      - 'v*'
   workflow_dispatch:
 
 permissions:
@@ -14,9 +11,9 @@ permissions:
 
 jobs:
   build-and-release:
-    name: Build 3 Silicon Editions (7nm / 5nm / <5nm Frontier)
+    name: Build Universal ARM64 Release APK
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
 
     steps:
       - name: Checkout Repository
@@ -29,6 +26,10 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
+          cache: 'gradle'
+          cache-dependency-path: |
+            Kofu_Assistant/**/*.gradle*
+            Kofu_Assistant/gradle/wrapper/gradle-wrapper.properties
 
       - name: Setup Android NDK
         uses: nttld/setup-ndk@v1
@@ -54,22 +55,16 @@ jobs:
           cd Kofu_Assistant
           ./gradlew testNode5nmDebugUnitTest testNode7nmDebugUnitTest --no-daemon --stacktrace
 
-      - name: Build 3 Silicon Edition APKs (7nm Legacy / 5nm Mainstream / <5nm Frontier)
+      - name: Build Universal ARM64 Release APK
         run: |
           cd Kofu_Assistant
-          ./gradlew \
-            assembleNode7nmRelease \
-            assembleNode5nmRelease \
-            assembleFrontierSub5nmRelease \
-            assembleNode5nmDebug \
-            --no-daemon --stacktrace
+          ./gradlew assembleNode5nmRelease --no-daemon --stacktrace
 
       - name: Verify 16 KB Page Alignment (Android 15+)
         run: |
           ZIPALIGN="${ANDROID_SDK_ROOT}/build-tools/35.0.0/zipalign"
           if [ -x "$ZIPALIGN" ]; then
             "$ZIPALIGN" -c -P 16 4 Kofu_Assistant/app/build/outputs/apk/node5nm/release/app-node5nm-release.apk
-            "$ZIPALIGN" -c -P 16 4 Kofu_Assistant/app/build/outputs/apk/frontierSub5nm/release/app-frontierSub5nm-release.apk
           else
             echo "zipalign 35.0.0 not found at $ZIPALIGN; skipping alignment check"
           fi
@@ -80,31 +75,9 @@ jobs:
           RAW_TAG="${GITHUB_REF_NAME:-v3.0.0}"
           VERSION_TAG="${RAW_TAG#nori-}"
 
-          # 1. Edición 7nm Legacy (Android 5.0–7.x, ARMv8.0-A universal, llama.cpp fallback)
-          APK_7NM="Kofu_Assistant/app/build/outputs/apk/node7nm/release/app-node7nm-release.apk"
-          if [ -f "$APK_7NM" ]; then
-            cp "$APK_7NM" "build-artifacts/nori-${VERSION_TAG}-7nm-Android5-7-arm64-v8a-release.apk"
-          fi
+          APK_UNIVERSAL="Kofu_Assistant/app/build/outputs/apk/node5nm/release/app-node5nm-release.apk"
+          cp "$APK_UNIVERSAL" "build-artifacts/nori-${VERSION_TAG}-universal-arm64-v8a-release.apk"
 
-          # 2. Edición 5nm Mainstream (Android 8.0–15.0, ARMv8.2-A DotProd+FP16 + LiteRT-LM GPU)
-          APK_5NM="Kofu_Assistant/app/build/outputs/apk/node5nm/release/app-node5nm-release.apk"
-          if [ -f "$APK_5NM" ]; then
-            cp "$APK_5NM" "build-artifacts/nori-${VERSION_TAG}-5nm-Android8-15-arm64-v8a-release.apk"
-          fi
-
-          # 3. Edición <5nm Frontier Flagship (Android 14+, ARMv8.6-A/ARMv9 i8mm + LiteRT-LM GPU)
-          APK_FRONTIER="Kofu_Assistant/app/build/outputs/apk/frontierSub5nm/release/app-frontierSub5nm-release.apk"
-          if [ -f "$APK_FRONTIER" ]; then
-            cp "$APK_FRONTIER" "build-artifacts/nori-${VERSION_TAG}-frontier-Android14plus-arm64-v8a-release.apk"
-          fi
-
-          # 4. APK Debug 5nm para pruebas ADB / Consola
-          APK_5NM_DBG="Kofu_Assistant/app/build/outputs/apk/node5nm/debug/app-node5nm-debug.apk"
-          if [ -f "$APK_5NM_DBG" ]; then
-            cp "$APK_5NM_DBG" "build-artifacts/nori-${VERSION_TAG}-5nm-Android8-15-arm64-v8a-debug.apk"
-          fi
-
-          # Generar sumas de verificación SHA-256
           cd build-artifacts
           sha256sum *.apk > SHA256SUMS.txt
           ls -lh
@@ -112,7 +85,7 @@ jobs:
       - name: Upload Artifacts to Workflow
         uses: actions/upload-artifact@v4
         with:
-          name: experimento-nori-3-editions-apks
+          name: experimento-nori-universal-apk
           path: build-artifacts/*
           retention-days: 14
 
@@ -120,7 +93,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          name: "Experimento Nori ${{ github.ref_name }} [3 Ediciones Edge]"
+          name: "Experimento Nori ${{ github.ref_name }} [Universal ARM64]"
           tag_name: ${{ github.ref_name }}
           draft: false
           prerelease: false

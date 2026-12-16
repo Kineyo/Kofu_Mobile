@@ -178,8 +178,8 @@ dependencies {
 
     // Google LiteRT-LM (GPU Adreno / NPU) — aislado en flavors con minSdk >= 24
     // El flavor node7nm (minSdk = 21) usa el stub en src/node7nm/java
-    "node5nmImplementation"("com.google.ai.edge.litertlm:litertlm-android:0.20.1")
-    "frontierSub5nmImplementation"("com.google.ai.edge.litertlm:litertlm-android:0.20.1")
+    "node5nmImplementation"("com.google.ai.edge.litertlm:litertlm-android:0.19.1")
+    "frontierSub5nmImplementation"("com.google.ai.edge.litertlm:litertlm-android:0.19.1")
 
     // Descarga de modelos desde HuggingFace / GitHub Releases
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

@@ -92,6 +92,17 @@ class KofuLogicTest {
                 "5NM_MAINSTREAM"
             )
         )
+        assertEquals(
+            "https://github.com/Kineyo/Kofu_Mobile/releases/download/nori-v3.0.0/universal.apk",
+            AppUpdateManager.selectMatchingApkUrl(
+                listOf(
+                    "kofu-v2.5.0-5nm-release.apk" to "https://example.com/kofu.apk",
+                    "nori-v3.0.0-5nm-Android8-15-arm64-v8a-debug.apk" to "https://example.com/debug.apk",
+                    "nori-v3.0.0-universal-arm64-v8a-release.apk" to "https://github.com/Kineyo/Kofu_Mobile/releases/download/nori-v3.0.0/universal.apk"
+                ),
+                "5NM_MAINSTREAM"
+            )
+        )
         assertTrue(AppUpdateManager.isTagNewer("nori-v3.1.0", "3.0.0-5nm"))
     }
 

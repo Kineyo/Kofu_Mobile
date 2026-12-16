@@ -125,21 +125,30 @@ object AppUpdateManager {
     }
 
     /**
-     * Selecciona únicamente un APK release perteneciente a Experimento Nori (`nori-*`)
-     * y al mismo nivel de silicio (`BuildConfig.SILICON_TIER`) para evitar ofrecer
-     * binarios de Kofu Mobile o de otra microarquitectura ARM.
+     * Selecciona un APK release perteneciente a Experimento Nori (`nori-*`):
+     * prioriza coincidencias por nivel de silicio y hace fallback al APK universal ARM64.
      */
     fun selectMatchingApkUrl(
         assets: List<Pair<String, String>>,
         siliconTier: String = BuildConfig.SILICON_TIER
     ): String? {
         val tierToken = tierKeywordFor(siliconTier)
-        return assets.firstOrNull { (name, _) ->
+        val tierMatched = assets.firstOrNull { (name, _) ->
             val lower = name.lowercase()
             lower.startsWith(NORI_ASSET_PREFIX) &&
                 lower.endsWith(".apk") &&
                 !lower.contains("debug") &&
                 (lower.contains("-$tierToken-") || lower.contains("_${tierToken}_") || lower.contains("-$tierToken."))
+        }?.second
+        if (tierMatched != null) return tierMatched
+
+        return assets.firstOrNull { (name, _) ->
+            val lower = name.lowercase()
+            lower.startsWith(NORI_ASSET_PREFIX) &&
+                lower.endsWith(".apk") &&
+                !lower.contains("debug") &&
+                (lower.contains("universal") ||
+                    (!lower.contains("-7nm-") && !lower.contains("-5nm-") && !lower.contains("-frontier-")))
         }?.second
     }
 
