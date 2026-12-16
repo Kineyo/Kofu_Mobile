@@ -842,6 +842,13 @@ class NoriDocumentOrchestrator(
     // Bucle multi-turno <tool_call> RAG (máx 3 llamadas por turno)
     // =========================================================================
 
+    private fun isMudaRag270mActive(): Boolean {
+        val docBinding = modelPool.getSlotBinding(ModelRole.DOCUMENT)
+        return MudaProtocol.isMudaRag270mModel(docBinding?.modelId) ||
+            MudaProtocol.isMudaRag270mModel(docBinding?.filePath) ||
+            MudaProtocol.isMudaRag270mModel(docBinding?.modelName)
+    }
+
     private suspend fun runMultiTurnToolLoop(
         initialUserMessage: String,
         maxTokens: Int,
@@ -850,6 +857,17 @@ class NoriDocumentOrchestrator(
         useGbnfGrammar: Boolean,
         onToolStep: ((String) -> Unit)? = null
     ): MudaTurnOutput {
+        if (isMudaRag270mActive()) {
+            return runMudaRag270mLoop(
+                initialUserMessage = initialUserMessage,
+                maxTokens = maxTokens,
+                expectedFormat = expectedFormat,
+                ragSourcesOut = ragSourcesOut,
+                useGbnfGrammar = useGbnfGrammar,
+                onToolStep = onToolStep
+            )
+        }
+
         val history = mutableListOf(TurnMessage("user", initialUserMessage))
 
         for (round in 0..(MAX_TOOL_ROUNDS + 1)) {
@@ -916,6 +934,59 @@ class NoriDocumentOrchestrator(
         }
 
         return MudaTurnOutput.InvalidOutput("Límite de rondas alcanzado", "")
+    }
+
+    private suspend fun runMudaRag270mLoop(
+        initialUserMessage: String,
+        maxTokens: Int,
+        expectedFormat: String?,
+        ragSourcesOut: MutableSet<String>,
+        useGbnfGrammar: Boolean,
+        onToolStep: ((String) -> Unit)? = null
+    ): MudaTurnOutput {
+        onToolStep?.invoke(MudaProtocol.TOOL_HYBRID_SEARCH)
+        val hits = ragDatabase.searchHybrid(
+            query = initialUserMessage,
+            topK = 6,
+            attachmentIndex = attachmentIndex
+        )
+        hits.forEach { ragSourcesOut.add(it.citation) }
+        val contextText = formatHitsCompact(hits, 2400)
+            .ifBlank { "Sin documentos locales adicionales; usa conocimiento verificado del usuario." }
+
+        var lastRaw = ""
+        for (attempt in 0..1) {
+            val question = if (attempt == 0) {
+                initialUserMessage
+            } else {
+                "$initialUserMessage\nIMPORTANTE: Responde ÚNICAMENTE con un objeto JSON válido que inicie con { y termine con }."
+            }
+            val prompt270 = MudaProtocol.formatMudaRag270mPrompt(context = contextText, question = question)
+            val rawOut = runSingleModelTurn(
+                history = listOf(TurnMessage("user", prompt270)),
+                maxTokens = maxTokens,
+                temperature = 0.20f,
+                useGbnfGrammar = useGbnfGrammar,
+                systemPromptOverride = "",
+                stopSequences = listOf("</ans>", "<eos>", "<end_of_turn>")
+            )
+            lastRaw = MudaProtocol.stripMudaRag270mWrapper(rawOut)
+            if (lastRaw.equals("NO_DATA", ignoreCase = true)) {
+                return MudaTurnOutput.InsufficientEvidence(
+                    json = JSONObject().put("status", "insufficient_evidence"),
+                    missingTopics = listOf(initialUserMessage.take(80)),
+                    suggestedQueries = emptyList()
+                )
+            }
+            val parsed = MudaProtocol.parseModelTurn(lastRaw, maxToolCalls = 0)
+            if (parsed is MudaTurnOutput.FinalJson) {
+                val (valid, _) = MudaProtocol.validateFinalJson(parsed.json, expectedFormat)
+                if (valid || attempt == 1) return parsed
+            } else if (parsed is MudaTurnOutput.InsufficientEvidence) {
+                return parsed
+            }
+        }
+        return MudaProtocol.parseModelTurn(lastRaw, maxToolCalls = 0)
     }
 
     /**
@@ -1088,22 +1159,47 @@ class NoriDocumentOrchestrator(
         history: List<TurnMessage>,
         maxTokens: Int,
         temperature: Float,
-        useGbnfGrammar: Boolean
+        useGbnfGrammar: Boolean,
+        systemPromptOverride: String? = null,
+        stopSequences: List<String> = emptyList()
     ): String {
+        val is270m = isMudaRag270mActive()
+        val effectiveHistory = if (is270m && history.size == 1 && !history[0].content.trimStart().startsWith("<ctx>")) {
+            val hits = ragDatabase.searchHybrid(
+                query = history[0].content.take(240),
+                topK = 4,
+                attachmentIndex = attachmentIndex
+            )
+            val ctx = formatHitsCompact(hits, 1600).ifBlank { "Contexto del proyecto Nori." }
+            listOf(TurnMessage("user", MudaProtocol.formatMudaRag270mPrompt(ctx, history[0].content)))
+        } else {
+            history
+        }
+        val effectiveSystem = systemPromptOverride ?: if (is270m) "" else MudaProtocol.MUDA_SYSTEM_PROMPT
+        val effectiveStops = if (stopSequences.isNotEmpty()) {
+            stopSequences
+        } else if (is270m) {
+            listOf("</ans>", "<eos>", "<end_of_turn>")
+        } else {
+            emptyList()
+        }
+
         val req = GenerationRequest(
-            systemPrompt = MudaProtocol.MUDA_SYSTEM_PROMPT,
-            history = history,
+            systemPrompt = effectiveSystem,
+            history = effectiveHistory,
             temperature = temperature,
             topP = 0.9f,
             repeatPenalty = 1.08f,
             maxTokens = maxTokens,
-            grammarGbnf = if (useGbnfGrammar) MudaProtocol.MUDA_JSON_OR_TOOL_GBNF else null
+            grammarGbnf = if (useGbnfGrammar) MudaProtocol.MUDA_JSON_OR_TOOL_GBNF else null,
+            stopSequences = effectiveStops
         )
         val out = StringBuilder()
         modelPool.generateStream(ModelRole.DOCUMENT, req).collect { token ->
             out.append(token)
         }
-        return out.toString()
+        val raw = out.toString()
+        return if (is270m) MudaProtocol.stripMudaRag270mWrapper(raw) else raw
     }
 
     private fun createFallbackBlueprint(

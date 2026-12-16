@@ -136,20 +136,20 @@ class KofuRagAnd500StressTest {
     }
 
     @Test
-    fun `combined KBIN 518 docs plus shards plus session attachments fuse via RRF`() {
+    fun `combined KBIN pure knowledge docs plus shards plus session attachments fuse via RRF`() {
         val kbinCandidates = listOf(
-            File("src/main/assets/rag/kofu_rag_wiki_alpaca.kbin"),
-            File("app/src/main/assets/rag/kofu_rag_wiki_alpaca.kbin")
+            File("src/main/assets/rag/nori_pure_knowledge_rag.kbin"),
+            File("app/src/main/assets/rag/nori_pure_knowledge_rag.kbin")
         )
         val kbinFile = kbinCandidates.firstOrNull { it.exists() }
-            ?: error("No se encontró kofu_rag_wiki_alpaca.kbin")
+            ?: error("No se encontró nori_pure_knowledge_rag.kbin")
 
         val db = KofuRagDatabase.createInMemoryForTest(
             jsonStream = openShardsStream(),
             kbinStream = kbinFile.inputStream()
         )
-        assertEquals("KBIN debe cargar exactamente 518 docs", 518, db.getKbinDocumentCount())
-        assertTrue("Base combinada (KBIN + shards) debe tener >= 570 docs", db.getDocumentCount() >= 570)
+        assertEquals("KBIN debe cargar exactamente 2828 docs de conocimiento puro", 2828, db.getKbinDocumentCount())
+        assertTrue("Base combinada (KBIN + shards) debe tener >= 2875 docs", db.getDocumentCount() >= 2875)
 
         val attachments = SessionAttachmentIndex()
         attachments.addRawTextSource(

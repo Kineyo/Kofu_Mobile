@@ -121,6 +121,7 @@ jupyternb/
 # Binarios, Archivos Comprimidos & Paquetes
 # ====================================================================
 *.zip
+!Kofu_Assistant/app/src/main/assets/templates/*.zip
 *.tar
 *.tar.gz
 *.tgz

@@ -1328,7 +1328,9 @@ void KofuEngine::generate_stream_history_locked(
     PromptStyle prompt_style = PromptStyle::GEMMA;
     std::string lower_name = slot.model_name;
     std::transform(lower_name.begin(), lower_name.end(), lower_name.begin(), ::tolower);
-    if (lower_name.find("gemma4") != std::string::npos || lower_name.find("gemma-4") != std::string::npos) {
+    if (lower_name.find("270m") != std::string::npos || lower_name.find("muda-rag") != std::string::npos) {
+        prompt_style = PromptStyle::MUDA_RAG_270M;
+    } else if (lower_name.find("gemma4") != std::string::npos || lower_name.find("gemma-4") != std::string::npos) {
         prompt_style = PromptStyle::GEMMA_4;
     } else if (lower_name.find("chatml") != std::string::npos ||
                lower_name.find("qwen") != std::string::npos ||

@@ -568,6 +568,38 @@ $neighborContext$ragPart
 Responde ÚNICAMENTE con un objeto JSON con los campos actualizados para "$targetId" (sin envoltorios ni texto adicional)."""
     }
 
+    /**
+     * Detecta si el modelo configurado corresponde a `shebxyd/gemma-3-270m-muda-rag`
+     * (plantilla directa `<ctx>...</ctx>\n<q>...</q>\n<ans>`).
+     */
+    fun isMudaRag270mModel(modelIdOrPath: String?): Boolean {
+        if (modelIdOrPath.isNullOrBlank()) return false
+        val lower = modelIdOrPath.lowercase()
+        return lower.contains("270m") || lower.contains("muda-rag")
+    }
+
+    /**
+     * Formatea exactamente la plantilla entrenada en `shebxyd/gemma-3-270m-muda-rag`:
+     * `<ctx>\n{context}\n</ctx>\n<q>\n{question}\n</q>\n<ans>`
+     */
+    fun formatMudaRag270mPrompt(context: String, question: String): String {
+        return "<ctx>\n${context.trim()}\n</ctx>\n<q>\n${question.trim()}\n</q>\n<ans>"
+    }
+
+    /**
+     * Limpia etiquetas de cierre (`</ans>`, `<eos>`, `<end_of_turn>`) emitidas por `gemma-3-270m-muda-rag`.
+     */
+    fun stripMudaRag270mWrapper(rawOutput: String): String {
+        var text = stripThinkingBlocks(rawOutput).trim()
+        for (marker in listOf("</ans>", "<eos>", "<end_of_turn>")) {
+            val idx = text.indexOf(marker, ignoreCase = true)
+            if (idx >= 0) {
+                text = text.substring(0, idx).trim()
+            }
+        }
+        return text.removePrefix("<ans>").trim()
+    }
+
     private fun jsonArrayToStrings(arr: JSONArray?): List<String> {
         if (arr == null) return emptyList()
         val out = mutableListOf<String>()

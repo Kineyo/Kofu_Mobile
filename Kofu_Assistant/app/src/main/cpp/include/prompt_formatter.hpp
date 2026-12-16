@@ -12,7 +12,8 @@ enum class PromptStyle {
     GEMMA = 1,
     CHATML = 2,
     LLAMA3 = 3,
-    GEMMA_4 = 4
+    GEMMA_4 = 4,
+    MUDA_RAG_270M = 5
 };
 
 struct ChatTurn {

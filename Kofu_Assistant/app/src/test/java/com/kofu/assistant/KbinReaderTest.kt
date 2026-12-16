@@ -76,17 +76,21 @@ class KbinReaderTest {
     }
 
     @Test
-    fun `decodes real bundled kofu_rag_wiki_alpaca_kbin with 518 documents`() {
-        val file = resolveAsset("rag/kofu_rag_wiki_alpaca.kbin")
+    fun `decodes real bundled nori_pure_knowledge_rag_kbin with 2828 pure knowledge docs`() {
+        val file = resolveAsset("rag/nori_pure_knowledge_rag.kbin")
         val raw = file.readBytes()
         val headerCrc = KbinReader.readHeaderCrc32(raw)
         val index = KbinReader.decodeRagIndex(raw)
 
         assertEquals(headerCrc, index.crc32)
-        assertEquals("Bundled KBIN RAG must contain 518 docs", 518, index.docs.size)
-        assertTrue("Inverted index must contain terms", index.terms.size > 1_000)
+        assertEquals("Bundled pure knowledge KBIN RAG must contain 2828 docs", 2828, index.docs.size)
+        assertTrue("Inverted index must contain > 10,000 terms", index.terms.size > 10_000)
         assertTrue("Average document length must be positive", index.avgdl > 0f)
         assertTrue(index.docs.all { it.title.isNotBlank() && it.text.isNotBlank() })
+        assertTrue(
+            "Pure knowledge corpus must contain zero chat template tags",
+            index.docs.none { it.text.contains("<start_of_turn>") || it.text.contains("<|im_start|>") }
+        )
     }
 
     @Test

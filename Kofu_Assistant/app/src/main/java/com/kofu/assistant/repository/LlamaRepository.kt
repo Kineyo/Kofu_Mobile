@@ -200,10 +200,25 @@ object LlamaRepository {
     private val supportedExtensions = listOf(".litertlm", ".task", ".tflite", ".bin", ".gguf")
 
     /**
-     * Catalog of Nori Dual-Slot models (Decision 11.1=A: Gemma 3 1B-IT Chat + Nori-Muda LoRA GGUF
-     * + fused Nori-Muda .litertlm for Adreno GPU) plus legacy/flagship options.
+     * Catalog of Nori Dual-Slot models (Chat = Gemma 3 1B-IT, Document = Gemma 3 270M Muda-RAG
+     * from shebxyd/gemma-3-270m-muda-rag) plus optional 1B Nori-Muda & legacy options.
      */
     val AVAILABLE_MODELS = listOf(
+        ModelOption(
+            id = "gemma3-270m-muda-rag",
+            name = "Gemma 3 270M Muda-RAG (Docs · GGUF)",
+            shortName = "Gemma 3 270M Muda",
+            description = "Slot Documentos recomendado (shebxyd/gemma-3-270m-muda-rag, Q4_K_M ~170 MB). Motor RAG mudo sin muletillas, extracción directa, abstención NO_DATA y salida JSON.",
+            fileName = "gemma-3-270m-muda-rag-q4_k_m.gguf",
+            downloadUrl = "https://huggingface.co/shebxyd/gemma-3-270m-muda-rag/resolve/main/gemma-3-270m-muda-rag-q4_k_m.gguf",
+            sizeLabel = "~170 MB",
+            isGemma4 = false,
+            isRecommended = true,
+            minBytes = 90_000_000L,
+            sha256 = "",
+            role = ModelRole.DOCUMENT,
+            isLoraAdapter = false
+        ),
         ModelOption(
             id = "gemma3-1b-it-litert",
             name = "Gemma 3 1B-IT (Chat · LiteRT GPU)",
@@ -223,12 +238,12 @@ object LlamaRepository {
             id = "nori-muda-litert",
             name = "Nori-Muda 1B (Docs · LiteRT GPU)",
             shortName = "Nori-Muda LiteRT",
-            description = "Slot Documentos recomendado para Adreno GPU (.litertlm INT4 fusionado). Modo Mudo APA 7, OOXML y RAG.",
-            fileName = "nori-gemma3-1b-muda-int4.litertlm",
-            downloadUrl = "https://huggingface.co/shebxyd/Nori-Gemma3-1B-Muda-RAG/resolve/main/nori-gemma3-1b-muda-int4.litertlm",
-            sizeLabel = "~560 MB",
+            description = "Slot Documentos alternativo para Adreno GPU (.litertlm INT4 fusionado). Modo Mudo APA 7, OOXML y RAG.",
+            fileName = "Nori-Gemma3-1B-Muda-INT4.litertlm",
+            downloadUrl = "https://huggingface.co/shebxyd/Nori-Gemma3-1B-Muda-RAG/resolve/main/Nori-Gemma3-1B-Muda-INT4.litertlm",
+            sizeLabel = "~549 MB",
             isGemma4 = false,
-            isRecommended = true,
+            isRecommended = false,
             minBytes = 420_000_000L,
             sha256 = "",
             role = ModelRole.DOCUMENT,
@@ -238,7 +253,7 @@ object LlamaRepository {
             id = "gemma3-1b-it-gguf",
             name = "Gemma 3 1B-IT (Chat · GGUF Base)",
             shortName = "Gemma 3 1B GGUF",
-            description = "Slot Chat universal ARMv8 GGUF Q4_K_M. Compatible con LoRA Hot-Swap (<50 ms) y dispositivos 7nm/CPU.",
+            description = "Slot Chat universal ARMv8 GGUF Q4_K_M. Compatible con dispositivos 7nm/CPU.",
             fileName = "gemma-3-1b-it-q4_k_m.gguf",
             downloadUrl = "https://huggingface.co/shebxyd/Nori-Gemma3-1B-Muda-RAG/resolve/main/gemma-3-1b-it-q4_k_m.gguf",
             sizeLabel = "~720 MB",
@@ -253,12 +268,12 @@ object LlamaRepository {
             id = "nori-muda-lora-gguf",
             name = "Nori-Muda LoRA (<50 ms Hot-Swap)",
             shortName = "Nori-Muda LoRA",
-            description = "Adaptador LoRA GGUF sobre Gemma 3 1B-IT Base (~50 MB). Cambio instantáneo Chat <-> Documentos sin recargar pesos.",
+            description = "Adaptador LoRA GGUF sobre Gemma 3 1B-IT Base (~104 MB). Cambio instantáneo Chat <-> Documentos sin recargar pesos.",
             fileName = "nori-muda-lora-f16.gguf",
             downloadUrl = "https://huggingface.co/shebxyd/Nori-Gemma3-1B-Muda-RAG/resolve/main/nori-muda-lora-f16.gguf",
-            sizeLabel = "~52 MB",
+            sizeLabel = "~104 MB",
             isGemma4 = false,
-            isRecommended = true,
+            isRecommended = false,
             minBytes = 20_000_000L,
             sha256 = "",
             role = ModelRole.DOCUMENT,
@@ -270,9 +285,9 @@ object LlamaRepository {
             name = "Nori-Muda 1B Full (Docs · GGUF)",
             shortName = "Nori-Muda GGUF",
             description = "Slot Documentos GGUF independiente Q4_K_M para teléfonos sin GPU LiteRT o modo secuencial GGUF.",
-            fileName = "nori-gemma3-1b-muda-q4_k_m.gguf",
-            downloadUrl = "https://huggingface.co/shebxyd/Nori-Gemma3-1B-Muda-RAG/resolve/main/nori-gemma3-1b-muda-q4_k_m.gguf",
-            sizeLabel = "~730 MB",
+            fileName = "Nori-Gemma3-1B-Muda-Q4_K_M.gguf",
+            downloadUrl = "https://huggingface.co/shebxyd/Nori-Gemma3-1B-Muda-RAG/resolve/main/Nori-Gemma3-1B-Muda-Q4_K_M.gguf",
+            sizeLabel = "~806 MB",
             isGemma4 = false,
             isRecommended = false,
             minBytes = 550_000_000L,
@@ -336,7 +351,7 @@ object LlamaRepository {
     )
 
     var selectedDocumentModel: ModelOption by mutableStateOf(
-        AVAILABLE_MODELS.find { it.id == "nori-muda-litert" }
+        AVAILABLE_MODELS.find { it.id == "gemma3-270m-muda-rag" }
             ?: AVAILABLE_MODELS.first { it.role == ModelRole.DOCUMENT }
     )
 
@@ -380,8 +395,8 @@ object LlamaRepository {
     }
 
     fun getRecommendedDocumentModel(preferLiteRt: Boolean = isLiteRtAvailable()): ModelOption {
-        val id = if (preferLiteRt) "nori-muda-litert" else "nori-muda-lora-gguf"
-        return AVAILABLE_MODELS.find { it.id == id } ?: AVAILABLE_MODELS.first { it.role == ModelRole.DOCUMENT }
+        return AVAILABLE_MODELS.find { it.id == "gemma3-270m-muda-rag" }
+            ?: AVAILABLE_MODELS.first { it.role == ModelRole.DOCUMENT }
     }
 
     fun isLiteRtAvailable(): Boolean {

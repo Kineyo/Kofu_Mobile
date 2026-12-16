@@ -264,6 +264,9 @@ class LlamaCppEngine : NoriInferenceEngine {
         val startMs = System.currentTimeMillis()
         var firstTokenMs = 0L
         var tokenCount = 0
+        val stopSeqs = request.stopSequences.filter { it.isNotEmpty() }
+        val accumulated = if (stopSeqs.isNotEmpty()) StringBuilder() else null
+        var stopHit = false
 
         try {
             KofuNativeEngine.nativeGenerateStreamSlot(
@@ -272,11 +275,26 @@ class LlamaCppEngine : NoriInferenceEngine {
                 messages = messages,
                 gbnfGrammar = request.grammarGbnf
             ) { token ->
-                if (!coroutineContext.isActive) return@nativeGenerateStreamSlot
+                if (!coroutineContext.isActive || stopHit) return@nativeGenerateStreamSlot
                 if (tokenCount == 0) {
                     firstTokenMs = System.currentTimeMillis() - startMs
                 }
                 tokenCount++
+                if (accumulated != null) {
+                    val prevLen = accumulated.length
+                    accumulated.append(token)
+                    val curText = accumulated.toString()
+                    val matchedStop = stopSeqs.firstOrNull { curText.contains(it) }
+                    if (matchedStop != null) {
+                        stopHit = true
+                        val cutIdx = curText.indexOf(matchedStop)
+                        if (cutIdx > prevLen) {
+                            trySend(curText.substring(prevLen, cutIdx))
+                        }
+                        KofuNativeEngine.nativeCancelGeneration()
+                        return@nativeGenerateStreamSlot
+                    }
+                }
                 trySend(token)
             }
         } finally {

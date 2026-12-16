@@ -110,6 +110,7 @@ std::string PromptFormatter::format_system_prefix(
     std::string_view system_prompt,
     PromptStyle style
 ) {
+    if (style == PromptStyle::MUDA_RAG_270M) return "";
     // System prompts legitimately document <tool_call>/<tool_response> syntax,
     // so only chat-template control tokens are stripped.
     std::string system_msg = sanitize_input(system_prompt, /*strip_tool_tags=*/false);
@@ -196,7 +197,28 @@ std::string PromptFormatter::format_multi_turn_prompt(
 
     std::ostringstream ss;
 
-    if (style == PromptStyle::GEMMA_4) {
+    if (normalized.size() == 1 && normalized[0].role == "user") {
+        const std::string& single = normalized[0].content;
+        const bool is_muda_rag_prompt =
+            single.rfind("<ctx>", 0) == 0 &&
+            single.find("</ctx>") != std::string::npos &&
+            single.find("<q>") != std::string::npos &&
+            single.find("</q>") != std::string::npos &&
+            single.size() >= 5 &&
+            single.compare(single.size() - 5, 5, "<ans>") == 0;
+        if (is_muda_rag_prompt) {
+            return single;
+        }
+    }
+
+    if (style == PromptStyle::MUDA_RAG_270M) {
+        if (!normalized.empty()) {
+            ss << "<ctx>\n</ctx>\n<q>\n" << normalized.back().content << "\n</q>\n<ans>";
+        } else {
+            ss << "<ctx>\n</ctx>\n<q>\n</q>\n<ans>";
+        }
+        return ss.str();
+    } else if (style == PromptStyle::GEMMA_4) {
         // Paridad exacta Gemma 4 (sin doble <bos>, enable_thinking=False -> sin bloques <|channel>thought)
         bool first_user = true;
         for (const auto& t : normalized) {

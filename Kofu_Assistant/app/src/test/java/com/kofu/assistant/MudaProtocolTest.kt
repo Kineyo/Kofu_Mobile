@@ -80,4 +80,23 @@ class MudaProtocolTest {
         assertTrue(formattedToolResp.startsWith("<tool_response>"))
         assertTrue(formattedToolResp.endsWith("</tool_response>"))
     }
+
+    @Test
+    fun `formats and cleans gemma-3-270m-muda-rag ctx q ans prompt template`() {
+        assertTrue(MudaProtocol.isMudaRag270mModel("gemma3-270m-muda-rag"))
+        assertTrue(MudaProtocol.isMudaRag270mModel("gemma-3-270m-muda-rag-q4_k_m.gguf"))
+        assertFalse(MudaProtocol.isMudaRag270mModel("gemma3-1b-it-litert"))
+
+        val formatted = MudaProtocol.formatMudaRag270mPrompt(
+            context = "PostgreSQL 14.7 usado en telemetría.",
+            question = "¿Qué versión de PostgreSQL se usa?"
+        )
+        assertEquals(
+            "<ctx>\nPostgreSQL 14.7 usado en telemetría.\n</ctx>\n<q>\n¿Qué versión de PostgreSQL se usa?\n</q>\n<ans>",
+            formatted
+        )
+
+        val cleaned = MudaProtocol.stripMudaRag270mWrapper("""<ans>{"doc_type":"docx"}</ans><eos>""")
+        assertEquals("""{"doc_type":"docx"}""", cleaned)
+    }
 }

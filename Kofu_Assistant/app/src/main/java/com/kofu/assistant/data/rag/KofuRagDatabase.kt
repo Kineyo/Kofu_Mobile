@@ -307,7 +307,7 @@ object DynamicDomainRouter {
 
 /**
  * Motor RAG 100% offline respaldado por:
- * 1. `kofu_rag_wiki_alpaca.kbin` (518 documentos Wikipedia ES + Alpaca ES en contenedor KBIN v1)
+ * 1. `nori_pure_knowledge_rag.kbin` (2,828 documentos de conocimiento puro de `shebxyd/pure-knowledge-distilled` en contenedor KBIN v1)
  * 2. `kofu_knowledge_shards.json` (53 shards de conocimiento técnico y factual)
  * 3. Caché SQLite FTS4 + tabla relacional `rag_documents` indexada por CRC32 (evita reescritura en cada arranque)
  * 4. Consultas SQL estrictamente de solo lectura (`executeReadOnlySql`) y metadatos APA 7 (`getCitationMetadata`)
@@ -329,7 +329,7 @@ class KofuRagDatabase private constructor(
     companion object {
         private const val TAG = "KofuRAG"
         private const val SHARDS_ASSET_PATH = "rag/kofu_knowledge_shards.json"
-        private const val KBIN_ASSET_PATH = "rag/kofu_rag_wiki_alpaca.kbin"
+        private const val KBIN_ASSET_PATH = "rag/nori_pure_knowledge_rag.kbin"
         private const val MAX_CONTEXT_CHARS = 480
 
         @Volatile
@@ -395,7 +395,7 @@ class KofuRagDatabase private constructor(
             Log.e(TAG, "Error leyendo shards RAG base desde assets", e)
         }
 
-        // 2. Cargar índice binario KBIN v1 (518 docs Wikipedia ES + Alpaca ES)
+        // 2. Cargar índice binario KBIN v1 (conocimiento puro shebxyd/pure-knowledge-distilled)
         var parsedKbin: KbinRagIndex? = null
         try {
             appContext.assets.open(KBIN_ASSET_PATH).use { stream ->
@@ -405,7 +405,7 @@ class KofuRagDatabase private constructor(
                 loaded.addAll(kbinDocsToRagDocuments(parsedKbin!!))
             }
         } catch (e: Exception) {
-            Log.w(TAG, "kofu_rag_wiki_alpaca.kbin no disponible o inválido: ${e.message}")
+            Log.w(TAG, "nori_pure_knowledge_rag.kbin no disponible o inválido: ${e.message}")
         }
 
         // 3. Enriquecimiento externo opcional (/files/rag/*.json)

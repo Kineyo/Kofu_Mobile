@@ -29,7 +29,7 @@
 Experimento Nori coordina dos roles especializados a través de `ModelPoolManager` y el enrutador de intención `NoriIntentRouter`:
 
 1. **Slot 1 — Chat (`ModelRole.CHAT`, Gemma 3 1B-IT):** Conversación fluida, lluvia de ideas, aclaración de requisitos y revisión de documentos.
-2. **Slot 2 — Documentos (`ModelRole.DOCUMENT`, Nori-Muda / LoRA):** Modelo entrenado con el protocolo **Modo Mudo (`MOTOR_DOCUMENTAL_MUDO_RAG_V1`)** — cero conversación, `<tool_call>` RAG-Only, JSON-First, citas APA 7 y esquemas Office estructurados.
+2. **Slot 2 — Documentos (`ModelRole.DOCUMENT`, [`shebxyd/gemma-3-270m-muda-rag`](https://huggingface.co/shebxyd/gemma-3-270m-muda-rag)):** Modelo compacto (~170 MB Q4_K_M) entrenado como motor RAG mudo con formato `<ctx>...</ctx>\n<q>...</q>\n<ans>` — cero muletillas conversacionales, extracción directa, abstención estricta `NO_DATA` y salida JSON (con soporte opcional para modelos 1B Nori-Muda en [`shebxyd/Nori-Gemma3-1B-Muda-RAG`](https://huggingface.co/shebxyd/Nori-Gemma3-1B-Muda-RAG)).
 
 ### Motores y Estrategias de *Hot-Swap*
 * **`LiteRT-LM` GPU (`Backend.GPU` Adreno):** Prioridad #1 en dispositivos `node5nm` y `frontierSub5nm`, con un único `Engine` GPU activo en el proceso y cachés aislados por modelo (`cacheDir/litert/<modelId>/`).
@@ -41,7 +41,7 @@ Experimento Nori coordina dos roles especializados a través de `ModelPoolManage
 ## 📄 Estudio Documental, RAG y Plantillas Offline
 
 * **4 Pestañas + Mini-Editor (`NoriEditorScreen`):** `Chat`, `Documentos`, `Plantillas` y `Modelos`, más edición táctil por bloque/diapositiva/hoja con `Undo/Redo` y parche puntual con IA (`applyTargetPatch`).
-* **RAG Híbrido Offline:** Lectura binaria `KBIN v1` (`kofu_rag_wiki_alpaca.kbin`, `style_guides.kbin`, `templates_catalog.kbin`), SQLite FTS4 cacheado por `CRC32`, consultas SQL de solo lectura (`executeReadOnlySql`) e ingesta local de fuentes (`.txt`, `.md`, `.csv`, `.docx`, `.pptx`, `.xlsx`) fusionadas mediante RRF (*Reciprocal Rank Fusion*).
+* **RAG Híbrido Offline:** Lectura binaria `KBIN v1` (`nori_pure_knowledge_rag.kbin` compilado desde [`shebxyd/pure-knowledge-distilled`](https://huggingface.co/datasets/shebxyd/pure-knowledge-distilled) — 2,828 documentos de conocimiento puro sin plantillas de chat + `style_guides.kbin`, `templates_catalog.kbin`), SQLite FTS4 cacheado por `CRC32`, consultas SQL de solo lectura (`executeReadOnlySql`) e ingesta local de fuentes (`.txt`, `.md`, `.csv`, `.docx`, `.pptx`, `.xlsx`) fusionadas mediante RRF (*Reciprocal Rank Fusion*).
 * **Escritura OOXML & PDF 100% Nativa:** `NoriOoxmlWriter` (Kotlin puro sobre `ZipOutputStream`, con conversión `.dotx -> .docx` y validación anti-ZIP-bomb) y `NoriPdfExporter` (`PdfDocument` / `PrintDocumentAdapter` sin dependencias externas).
 * **Centro de Plantillas:** Incluye `Plantillas APA 7.zip` empaquetado offline + importación de `.dotx` / `.potx` propios.
 
