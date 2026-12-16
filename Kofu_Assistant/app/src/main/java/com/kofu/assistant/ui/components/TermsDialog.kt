@@ -2,7 +2,6 @@ package com.kofu.assistant.ui.components
 
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -81,7 +80,7 @@ fun TermsDialog(
                             letterSpacing = 1.sp
                         )
                         Text(
-                            text = "Kofu Assistant • Licencia Gemma",
+                            text = "Experimento Nori • Estudio Offline & Licencia Gemma",
                             color = colors.onSurfaceSecondary,
                             fontSize = 11.sp
                         )
@@ -114,17 +113,17 @@ fun TermsDialog(
                 ) {
                     FormalTermCard(
                         title = "1. PRIVACIDAD Y SOBERANÍA LOCAL",
-                        content = "Kofu procesa tus conversaciones exclusivamente de manera local en el dispositivo o a través de tu servidor Ollama en red privada. Ningún mensaje, prompt, metadato o dato personal se transmite a la nube ni a servidores externos de terceros. Los datos permanecen estrictamente bajo el control del usuario."
+                        content = "Experimento Nori procesa tus conversaciones, archivos adjuntos y documentos generados (.docx, .xlsx, .pptx, .pdf) exclusivamente de forma local en tu dispositivo (o vía tu servidor Ollama privado en localhost). Ningún mensaje, documento, fuente RAG ni dato personal se envía a servidores de terceros."
                     )
 
                     FormalTermCard(
-                        title = "2. MODELO BASE Y LICENCIA GEMMA",
-                        content = "Kofu está optimizado sobre la familia de modelos abiertos Gemma de Google DeepMind. El uso de los pesos e inferencias está sujeto a los Términos de Uso de Gemma (Gemma Terms of Use) y la Licencia Apache 2.0 en componentes de software libre aplicables. Queda garantizado el derecho a uso personal, educativo y comercial conforme a dichos términos."
+                        title = "2. MODELOS BASE GEMMA Y LICENCIA",
+                        content = "Experimento Nori utiliza la familia de modelos abiertos Gemma de Google DeepMind (Gemma IT para chat y Gemma Nori-Muda para generación documental estructurada) ejecutados mediante LiteRT-LM y llama.cpp. Su uso está sujeto a los Términos de Uso de Gemma (Gemma Terms of Use) y a la Licencia Apache 2.0 en los componentes de software libre aplicables."
                     )
 
                     FormalTermCard(
                         title = "3. POLÍTICA DE USO PROHIBIDO",
-                        content = "De conformidad con los lineamientos de Google DeepMind y las directrices de IA responsable, está estrictamente prohibido utilizar Kofu para:\n" +
+                        content = "De conformidad con los lineamientos de Google DeepMind y las directrices de IA responsable, está estrictamente prohibido utilizar Experimento Nori para:\n" +
                                 "• Generar contenido ilícito, violento, acoso o incitación al odio.\n" +
                                 "• Desarrollar código malicioso, exploits o ataques contra infraestructura ajena.\n" +
                                 "• Difundir desinformación deliberada o asesoramiento médico/financiero crítico sin validación profesional.\n" +
@@ -133,7 +132,7 @@ fun TermsDialog(
 
                     FormalTermCard(
                         title = "4. EXENCIÓN DE RESPONSABILIDAD",
-                        content = "Las respuestas son generadas por modelos probabilísticos de lenguaje y pueden contener imprecisiones. El usuario debe evaluar la exactitud y adecuación de las respuestas antes de tomar decisiones técnicas o críticas. Kofu Assistant se proporciona 'tal cual', sin garantías implícitas."
+                        content = "Los textos, citas APA 7, hojas de cálculo y presentaciones son generados por modelos probabilísticos locales y pueden contener imprecisiones. El usuario debe revisar la exactitud del documento final antes de entregarlo o tomar decisiones técnicas. Experimento Nori se proporciona 'tal cual', sin garantías implícitas."
                     )
 
                     HorizontalDivider(color = colors.divider, thickness = 1.dp)
@@ -143,7 +142,7 @@ fun TermsDialog(
                         horizontalArrangement = Arrangement.Center
                     ) {
                         Text(
-                            text = "Kofu Assistant v${BuildConfig.VERSION_NAME} • Build Edge 2026",
+                            text = "Experimento Nori v${BuildConfig.VERSION_NAME} • ${BuildConfig.SILICON_TIER}",
                             color = colors.onSurfaceMuted,
                             fontSize = 10.sp,
                             fontFamily = FontFamily.Monospace

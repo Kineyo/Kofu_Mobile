@@ -19,7 +19,7 @@ bool starts_with_icase(std::string_view haystack, size_t pos, std::string_view n
     return true;
 }
 
-std::string normalize_role(std::string_view role) {
+std::string normalize_raw_role(std::string_view role) {
     std::string lower;
     lower.reserve(role.size());
     for (unsigned char c : role) {
@@ -27,13 +27,14 @@ std::string normalize_role(std::string_view role) {
     }
     if (lower == "assistant" || lower == "model") return "model";
     if (lower == "system") return "system";
+    if (lower == "tool") return "tool";
     return "user";
 }
 
 } // namespace
 
-std::string PromptFormatter::sanitize_input(std::string_view raw_prompt) {
-    static constexpr std::array<std::string_view, 17> kControlTokens = {
+std::string PromptFormatter::sanitize_input(std::string_view raw_prompt, bool strip_tool_tags) {
+    static constexpr std::array<std::string_view, 20> kControlTokens = {
         "<|start_header_id|>",
         "<|end_header_id|>",
         "<|begin_of_text|>",
@@ -45,12 +46,22 @@ std::string PromptFormatter::sanitize_input(std::string_view raw_prompt) {
         "<|im_end|>",
         "<|system|>",
         "<|channel|>",
+        "<|channel>",
         "<channel|>",
         "<|eot_id|>",
         "<|user|>",
         "<|turn|>",
         "<|turn>",
-        "<turn|>"
+        "<turn|>",
+        "<bos>",
+        "<eos>"
+    };
+
+    static constexpr std::array<std::string_view, 4> kToolInjectionTags = {
+        "<tool_call>",
+        "</tool_call>",
+        "<tool_response>",
+        "</tool_response>"
     };
 
     std::string text;
@@ -71,6 +82,15 @@ std::string PromptFormatter::sanitize_input(std::string_view raw_prompt) {
                     break;
                 }
             }
+            if (!matched && strip_tool_tags) {
+                for (const auto tag : kToolInjectionTags) {
+                    if (starts_with_icase(raw_prompt, i, tag)) {
+                        i += tag.size();
+                        matched = true;
+                        break;
+                    }
+                }
+            }
             if (matched) continue;
         }
         text.push_back(raw_prompt[i]);
@@ -84,6 +104,29 @@ std::string PromptFormatter::sanitize_input(std::string_view raw_prompt) {
     // Trim trailing whitespace
     const size_t last = text.find_last_not_of(" \t\n\r");
     return text.substr(first, (last - first + 1));
+}
+
+std::string PromptFormatter::format_system_prefix(
+    std::string_view system_prompt,
+    PromptStyle style
+) {
+    // System prompts legitimately document <tool_call>/<tool_response> syntax,
+    // so only chat-template control tokens are stripped.
+    std::string system_msg = sanitize_input(system_prompt, /*strip_tool_tags=*/false);
+    if (system_msg.empty()) return "";
+
+    std::ostringstream ss;
+    if (style == PromptStyle::GEMMA_4) {
+        ss << "<|turn>user\n" << system_msg << "\n\n";
+    } else if (style == PromptStyle::GEMMA || style == PromptStyle::AUTO) {
+        ss << "<start_of_turn>user\n" << system_msg << "\n\n";
+    } else if (style == PromptStyle::CHATML) {
+        ss << "<|im_start|>system\n" << system_msg << "<|im_end|>\n";
+    } else { // LLAMA3
+        ss << "<|begin_of_text|><|start_header_id|>system<|end_header_id|>\n\n"
+           << system_msg << "<|eot_id|>";
+    }
+    return ss.str();
 }
 
 std::string PromptFormatter::format_chat_prompt(
@@ -104,12 +147,13 @@ std::string PromptFormatter::format_multi_turn_prompt(
     std::string_view default_system,
     PromptStyle style
 ) {
-    std::string system_msg = sanitize_input(default_system);
+    // Preserve <tool_call>/<tool_response> tags in system instructions.
+    std::string system_msg = sanitize_input(default_system, /*strip_tool_tags=*/false);
 
     // Buscar mensaje system explícito si existe en los turnos
     for (const auto& t : turns) {
-        if (normalize_role(t.role) == "system") {
-            std::string cleaned_sys = sanitize_input(t.content);
+        if (normalize_raw_role(t.role) == "system") {
+            std::string cleaned_sys = sanitize_input(t.content, /*strip_tool_tags=*/false);
             if (!cleaned_sys.empty()) {
                 system_msg = std::move(cleaned_sys);
             }
@@ -117,37 +161,43 @@ std::string PromptFormatter::format_multi_turn_prompt(
         }
     }
 
-    // Normalizar historial: descartar turnos model/assistant antes del primer user
-    // y fusionar turnos consecutivos del mismo rol para mantener alternancia estricta.
+    // Normalizar historial:
+    // - Sanitizar <tool_call>/<tool_response> SOLO en turnos crudos "user" (nunca en "tool" ni "model").
+    // - Mapear "tool" a rol de turno "user" para paridad exacta con Gemma 3 / Gemma 4 Modo Mudo.
+    // - Descartar turnos model/assistant antes del primer turno user/tool y fusionar consecutivos del mismo rol.
     std::vector<ChatTurn> normalized;
     normalized.reserve(turns.size());
     bool seen_user = false;
 
     for (const auto& t : turns) {
-        const std::string role = normalize_role(t.role);
-        if (role == "system") continue;
+        const std::string raw_role = normalize_raw_role(t.role);
+        if (raw_role == "system") continue;
 
-        std::string clean = sanitize_input(t.content);
+        const bool is_raw_user = (raw_role == "user");
+        std::string clean = sanitize_input(t.content, /*strip_tool_tags=*/is_raw_user);
         if (clean.empty()) continue;
 
+        const std::string mapped_role = (raw_role == "tool") ? "user" : raw_role;
+
         if (!seen_user) {
-            if (role != "user") {
+            if (mapped_role != "user") {
                 continue; // Ignorar saludos/avisos iniciales del asistente antes del primer turno user
             }
             seen_user = true;
         }
 
-        if (!normalized.empty() && normalized.back().role == role) {
+        if (!normalized.empty() && normalized.back().role == mapped_role) {
             normalized.back().content += "\n\n";
             normalized.back().content += clean;
         } else {
-            normalized.push_back({role, std::move(clean)});
+            normalized.push_back({mapped_role, std::move(clean)});
         }
     }
 
     std::ostringstream ss;
 
     if (style == PromptStyle::GEMMA_4) {
+        // Paridad exacta Gemma 4 (sin doble <bos>, enable_thinking=False -> sin bloques <|channel>thought)
         bool first_user = true;
         for (const auto& t : normalized) {
             if (t.role == "user") {
@@ -163,6 +213,7 @@ std::string PromptFormatter::format_multi_turn_prompt(
         }
         ss << "<|turn>model\n";
     } else if (style == PromptStyle::GEMMA || style == PromptStyle::AUTO) {
+        // Paridad exacta Gemma 3 (sin doble <bos>; llama_tokenize con add_special=true añade <bos> si aplica)
         bool first_user = true;
         for (const auto& t : normalized) {
             if (t.role == "user") {

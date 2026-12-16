@@ -700,9 +700,9 @@ fun SettingsDialog(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     listOf(
-                                        "General" to "Eres Kofu, un asistente de IA formal, preciso y directo. Responde de forma técnica y concisa en español.",
-                                        "Programador" to "Eres Kofu, un ingeniero de software senior. Responde exclusivamente con soluciones óptimas y código limpio.",
-                                        "Conciso" to "Eres Kofu. Responde de manera concisa y directa, sin introducciones innecesarias."
+                                        "General" to "Eres Nori, un asistente de IA formal, preciso y directo. Responde de forma técnica y concisa en español.",
+                                        "Programador" to "Eres Nori, un ingeniero de software senior. Responde exclusivamente con soluciones óptimas y código limpio.",
+                                        "Conciso" to "Eres Nori. Responde de manera concisa y directa, sin introducciones innecesarias."
                                     ).forEach { (label, promptText) ->
                                         Surface(
                                             color = colors.surface,
@@ -902,13 +902,13 @@ fun SettingsDialog(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Kofu Mobile v${AppUpdateManager.CURRENT_VERSION_NAME}",
+                                        text = "Experimento Nori v${AppUpdateManager.CURRENT_VERSION_NAME}",
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = colors.onSurface
                                     )
                                     Text(
-                                        text = "GitHub Releases • Tag objetivo: 2.1",
+                                        text = "GitHub Releases • Tag objetivo: nori-v3.0.0",
                                         fontSize = 10.sp,
                                         color = colors.onSurfaceSecondary
                                     )

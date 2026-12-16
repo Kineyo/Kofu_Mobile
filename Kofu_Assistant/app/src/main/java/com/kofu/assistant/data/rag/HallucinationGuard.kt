@@ -61,7 +61,7 @@ object HallucinationGuard {
 
         val augmentedPrompt = when {
             realtimeOffline -> buildString {
-                append("[AVISO OFFLINE: Kofu opera 100% sin internet; no hay datos en tiempo real.]\n")
+                append("[AVISO OFFLINE: Nori opera 100% sin internet; no hay datos en tiempo real.]\n")
                 if (hasRagContext) {
                     append("[CONTEXTO VERIFICADO - ").append(ragResult.domain.displayName).append("]\n")
                     append(ragResult.formattedContext).append("\n[/CONTEXTO]\n")

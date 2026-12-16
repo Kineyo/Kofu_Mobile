@@ -36,12 +36,13 @@ public:
     [[nodiscard]] const ModelMetadata& get_metadata() const { return metadata_; }
     [[nodiscard]] size_t get_size() const { return metadata_.file_size; }
 
+    static bool check_gguf_magic(const uint8_t* data, size_t size, ModelMetadata& out);
+    static bool check_litert_magic(const uint8_t* data, size_t size, ModelMetadata& out);
+
 private:
     ModelMetadata metadata_;
 
     bool parse_metadata(const std::string& filepath, const uint8_t* header, size_t header_size);
-    static bool check_gguf_magic(const uint8_t* data, size_t size, ModelMetadata& out);
-    static bool check_litert_magic(const uint8_t* data, size_t size, ModelMetadata& out);
 };
 
 } // namespace kofu

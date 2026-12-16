@@ -19,18 +19,19 @@ import kotlinx.coroutines.sync.withLock
 import java.io.File
 
 /**
- * Puente de consola ADB para interactuar con Kofu Assistant sin depender de servidor remoto.
+ * Puente de consola ADB para interactuar con Experimento Nori sin depender de servidor remoto.
  * Permite cargar modelos locales, enviar prompts, consultar telemetría y ejecutar la batería
  * de estrés de 500 preguntas monitoreando logcat bajo la etiqueta "KofuConsole".
+ * Coexiste side-by-side con Kofu Mobile mediante acciones bajo `com.kofu.nori.*`.
  */
 class KofuConsoleReceiver : BroadcastReceiver() {
 
     companion object {
         private const val TAG = "KofuConsole"
-        const val ACTION_CONSOLE_PROMPT = "com.kofu.assistant.ACTION_CONSOLE_PROMPT"
-        const val ACTION_CONSOLE_LOAD_MODEL = "com.kofu.assistant.ACTION_CONSOLE_LOAD_MODEL"
-        const val ACTION_CONSOLE_STRESS_500 = "com.kofu.assistant.ACTION_CONSOLE_STRESS_500"
-        const val ACTION_CONSOLE_STATUS = "com.kofu.assistant.ACTION_CONSOLE_STATUS"
+        const val ACTION_CONSOLE_PROMPT = "com.kofu.nori.ACTION_CONSOLE_PROMPT"
+        const val ACTION_CONSOLE_LOAD_MODEL = "com.kofu.nori.ACTION_CONSOLE_LOAD_MODEL"
+        const val ACTION_CONSOLE_STRESS_500 = "com.kofu.nori.ACTION_CONSOLE_STRESS_500"
+        const val ACTION_CONSOLE_STATUS = "com.kofu.nori.ACTION_CONSOLE_STATUS"
 
         private val consoleScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
         private val consoleQueueMutex = Mutex()
@@ -54,7 +55,7 @@ class KofuConsoleReceiver : BroadcastReceiver() {
                         }
                         Log.i(
                             TAG,
-                            "STATUS | modelLoaded=${LlamaRepository.isModelLoaded} | model=${LlamaRepository.currentModelName} | mode=${LlamaRepository.backendMode} | tier=${KofuNativeEngine.nativeGetActiveHardwareTier()} | ragDocs=$ragDocs | stats=$stats"
+                            "STATUS | app=com.kofu.nori | modelLoaded=${LlamaRepository.isModelLoaded} | model=${LlamaRepository.currentModelName} | mode=${LlamaRepository.backendMode} | tier=${KofuNativeEngine.nativeGetActiveHardwareTier()} | ragDocs=$ragDocs | stats=$stats"
                         )
                     } finally {
                         pendingResult.finish()
@@ -108,7 +109,7 @@ class KofuConsoleReceiver : BroadcastReceiver() {
                         val sessions = ChatCacheManager.loadSessions(appCtx)
                         val target = sessions.first()
                         target.messages.add(ChatMessageData(sender = "USER", text = prompt))
-                        target.messages.add(ChatMessageData(sender = "KOFU", text = response))
+                        target.messages.add(ChatMessageData(sender = "NORI", text = response))
                         target.updatedAt = System.currentTimeMillis()
                         ChatCacheManager.flushSync(appCtx, sessions)
 

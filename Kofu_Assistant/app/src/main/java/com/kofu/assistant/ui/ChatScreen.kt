@@ -1,19 +1,21 @@
 package com.kofu.assistant.ui
 
+import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,19 +38,30 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -70,21 +83,22 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -92,13 +106,33 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kofu.assistant.BuildConfig
+import com.kofu.assistant.NoriFileActions
+import com.kofu.assistant.R
 import com.kofu.assistant.data.ChatCacheManager
 import com.kofu.assistant.data.ChatMessageData
 import com.kofu.assistant.data.ChatSession
 import com.kofu.assistant.data.KofuEditionProfile
-import com.kofu.assistant.repository.InferenceBackend
+import com.kofu.assistant.data.rag.AttachedSource
+import com.kofu.assistant.data.rag.IngestOutcome
+import com.kofu.assistant.docs.DocumentGenerationRequest
+import com.kofu.assistant.docs.DocumentJobProgress
+import com.kofu.assistant.docs.DocumentLengthPreset
+import com.kofu.assistant.docs.DocumentOrchestrationResult
+import com.kofu.assistant.docs.NoriDocFormat
+import com.kofu.assistant.docs.NoriDocumentOrchestrator
+import com.kofu.assistant.docs.StyleGuide
+import com.kofu.assistant.docs.TemplateItem
+import com.kofu.assistant.engine.ComposerChip
+import com.kofu.assistant.engine.DocumentFormat
+import com.kofu.assistant.engine.DocumentLengthTier
+import com.kofu.assistant.engine.IntentType
+import com.kofu.assistant.engine.ModelRole
+import com.kofu.assistant.engine.NoriIntentRouter
+import com.kofu.assistant.engine.PoolState
 import com.kofu.assistant.repository.LlamaRepository
 import com.kofu.assistant.repository.TurnMessage
+import com.kofu.assistant.service.ModelDownloadService
+import com.kofu.assistant.service.NoriInferenceService
 import com.kofu.assistant.ui.components.DebugHud
 import com.kofu.assistant.ui.components.SettingsDialog
 import com.kofu.assistant.ui.components.TermsDialog
@@ -108,8 +142,17 @@ import com.kofu.assistant.ui.theme.KofuThemeMode
 import com.kofu.assistant.ui.theme.LocalKofuColors
 import com.kofu.assistant.ui.theme.LocalKofuFontScale
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
 import java.util.UUID
 
 enum class MessageSender { USER, KOFU }
@@ -122,271 +165,696 @@ data class ChatMessage(
     val isSystemNotice: Boolean = false
 )
 
-private val FORMAL_QUICK_PROMPTS = listOf(
-    "Explica el modelo de memoria y punteros en C++ con un ejemplo",
-    "Arquitectura de concurrencia y Coroutines en Kotlin",
-    "Diferencias de latencia y soberanía entre inferencia local y cloud",
-    "Implementa una función recursiva para la serie Fibonacci en Python"
+data class EmbeddedDocumentCardData(
+    val id: String = UUID.randomUUID().toString(),
+    val sessionId: String,
+    val docId: String,
+    val title: String,
+    val format: NoriDocFormat,
+    val pageCount: Int,
+    val wordCount: Int,
+    val ragSources: List<String> = emptyList(),
+    val createdAtMs: Long = System.currentTimeMillis()
+)
+
+data class PendingHandoffPill(
+    val sessionId: String,
+    val label: String,
+    val suggestedFormat: DocumentFormat,
+    val sourcePrompt: String
+)
+
+private val NORI_QUICK_PROMPTS = listOf(
+    "Redacta un informe APA 7 de 4 páginas sobre IA local y privacidad",
+    "Crea una presentación PowerPoint sobre energías renovables en 8 diapositivas",
+    "Genera un presupuesto anual en Excel con fórmulas SUM y totales",
+    "Tengo una tarea sobre arquitectura de procesadores ARM móviles"
 )
 
 private const val WELCOME_MESSAGE =
-    "Inferencia local activa con llama.cpp ARM64. Modelo listo para consultas."
+    "Estudio Móvil Nori listo. Conversa con Gemma IT o crea documentos APA 7, Excel y PowerPoint 100% offline."
+
+/**
+ * App-scoped reactive chat & document hub completely decoupled from Compose `rememberCoroutineScope()`.
+ *
+ * Guarantees (PLAN Section 2 #3 & #4):
+ * - Generation, model hot-swap, and document orchestration run inside [NoriInferenceService]
+ *   on a process-wide [SupervisorJob], surviving screen rotation, split-screen, tab switches, and screen-off.
+ * - Incoming tokens are buffered in a [StringBuilder] and coalesced to Compose UI every 65 ms (~15 fps),
+ *   eliminating per-token list copies and scroll churn.
+ */
+object NoriChatHub {
+    private const val COALESCE_INTERVAL_MS = 65L
+    private val ioScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+
+    private val _sessions = MutableStateFlow<List<ChatSession>>(emptyList())
+    val sessions: StateFlow<List<ChatSession>> = _sessions.asStateFlow()
+
+    private val _activeSessionId = MutableStateFlow("")
+    val activeSessionId: StateFlow<String> = _activeSessionId.asStateFlow()
+
+    private val _isChatStreaming = MutableStateFlow(false)
+    val isChatStreaming: StateFlow<Boolean> = _isChatStreaming.asStateFlow()
+
+    private val _streamingSessionId = MutableStateFlow<String?>(null)
+    val streamingSessionId: StateFlow<String?> = _streamingSessionId.asStateFlow()
+
+    private val _streamingText = MutableStateFlow("")
+    val streamingText: StateFlow<String> = _streamingText.asStateFlow()
+
+    private val _embeddedDocCards = MutableStateFlow<List<EmbeddedDocumentCardData>>(emptyList())
+    val embeddedDocCards: StateFlow<List<EmbeddedDocumentCardData>> = _embeddedDocCards.asStateFlow()
+
+    private val _pendingHandoff = MutableStateFlow<PendingHandoffPill?>(null)
+    val pendingHandoff: StateFlow<PendingHandoffPill?> = _pendingHandoff.asStateFlow()
+
+    private val _attachmentsRevision = MutableStateFlow(0)
+    val attachmentsRevision: StateFlow<Int> = _attachmentsRevision.asStateFlow()
+
+    @Volatile
+    private var initialized = false
+
+    fun ensureInitialized(context: Context) {
+        if (initialized) return
+        synchronized(this) {
+            if (initialized) return
+            val loaded = ChatCacheManager.loadSessions(context.applicationContext)
+            _sessions.value = loaded.map { it.copy(messages = it.messages.toMutableList()) }
+            _activeSessionId.value = loaded.firstOrNull()?.id ?: ""
+            initialized = true
+        }
+    }
+
+    fun selectSession(sessionId: String) {
+        _activeSessionId.value = sessionId
+    }
+
+    fun createNewSession(context: Context) {
+        val fresh = ChatSession(
+            title = "Nueva conversación",
+            messages = mutableListOf(
+                ChatMessageData(sender = "NORI", text = WELCOME_MESSAGE, isSystemNotice = true)
+            )
+        )
+        val updated = listOf(fresh) + _sessions.value
+        _sessions.value = updated
+        _activeSessionId.value = fresh.id
+        _pendingHandoff.value = null
+        ChatCacheManager.saveSessionsAsync(context.applicationContext, updated)
+    }
+
+    fun clearActiveSession(context: Context) {
+        val targetId = _activeSessionId.value
+        val updated = _sessions.value.map { s ->
+            if (s.id == targetId) {
+                s.copy(
+                    updatedAt = System.currentTimeMillis(),
+                    messages = mutableListOf(
+                        ChatMessageData(sender = "NORI", text = WELCOME_MESSAGE, isSystemNotice = true)
+                    )
+                )
+            } else s
+        }
+        _sessions.value = updated
+        _embeddedDocCards.value = _embeddedDocCards.value.filterNot { it.sessionId == targetId }
+        if (_pendingHandoff.value?.sessionId == targetId) {
+            _pendingHandoff.value = null
+        }
+        ChatCacheManager.saveSessionsAsync(context.applicationContext, updated)
+    }
+
+    fun togglePin(context: Context, sessionId: String) {
+        val updated = _sessions.value.map { s ->
+            if (s.id == sessionId) s.copy(isPinned = !s.isPinned, updatedAt = System.currentTimeMillis()) else s
+        }
+        _sessions.value = updated
+        ChatCacheManager.saveSessionsAsync(context.applicationContext, updated)
+    }
+
+    fun toggleArchive(context: Context, sessionId: String) {
+        val updated = _sessions.value.map { s ->
+            if (s.id == sessionId) s.copy(isArchived = !s.isArchived, updatedAt = System.currentTimeMillis()) else s
+        }
+        _sessions.value = updated
+        ChatCacheManager.saveSessionsAsync(context.applicationContext, updated)
+    }
+
+    fun renameSession(context: Context, sessionId: String, newTitle: String) {
+        val trimmed = newTitle.trim()
+        if (trimmed.isBlank()) return
+        val updated = _sessions.value.map { s ->
+            if (s.id == sessionId) s.copy(title = trimmed, updatedAt = System.currentTimeMillis()) else s
+        }
+        _sessions.value = updated
+        ChatCacheManager.saveSessionsAsync(context.applicationContext, updated)
+    }
+
+    fun deleteSession(context: Context, sessionId: String) {
+        val remaining = _sessions.value.filterNot { it.id == sessionId }.toMutableList()
+        if (remaining.isEmpty()) {
+            remaining.add(
+                ChatSession(
+                    title = "Nueva conversación",
+                    messages = mutableListOf(
+                        ChatMessageData(sender = "NORI", text = WELCOME_MESSAGE, isSystemNotice = true)
+                    )
+                )
+            )
+        }
+        _sessions.value = remaining
+        if (_activeSessionId.value == sessionId) {
+            _activeSessionId.value = remaining.first().id
+        }
+        ChatCacheManager.saveSessionsAsync(context.applicationContext, remaining)
+    }
+
+    fun bumpAttachmentsRevision() {
+        _attachmentsRevision.value = _attachmentsRevision.value + 1
+    }
+
+    fun dismissHandoff() {
+        _pendingHandoff.value = null
+    }
+
+    fun appendMessageToSession(context: Context, sessionId: String, msg: ChatMessageData, maybeTitleFromUser: Boolean = false) {
+        val updated = _sessions.value.map { s ->
+            if (s.id == sessionId) {
+                val nextTitle = if (maybeTitleFromUser &&
+                    (s.title == "Conversación inicial" || s.title == "Nueva conversación")
+                ) {
+                    if (msg.text.length > 28) msg.text.take(28) + "..." else msg.text
+                } else {
+                    s.title
+                }
+                val nextMsgs = s.messages.toMutableList().apply { add(msg) }
+                s.copy(title = nextTitle, updatedAt = System.currentTimeMillis(), messages = nextMsgs)
+            } else s
+        }
+        _sessions.value = updated
+        ChatCacheManager.saveSessionsAsync(context.applicationContext, updated)
+    }
+
+    fun sendUserInput(
+        context: Context,
+        orchestrator: NoriDocumentOrchestrator,
+        rawText: String,
+        explicitChip: ComposerChip,
+        templatePath: String?,
+        templateName: String?,
+        styleGuideId: String?
+    ) {
+        val appCtx = context.applicationContext
+        ensureInitialized(appCtx)
+        val trimmed = rawText.trim()
+        if (trimmed.isBlank()) return
+        if (_isChatStreaming.value || NoriInferenceService.taskStatus.value.isRunning) return
+
+        val sessionId = _activeSessionId.value.ifBlank {
+            _sessions.value.firstOrNull()?.id ?: run {
+                createNewSession(appCtx)
+                _activeSessionId.value
+            }
+        }
+
+        appendMessageToSession(
+            context = appCtx,
+            sessionId = sessionId,
+            msg = ChatMessageData(sender = "USER", text = trimmed),
+            maybeTitleFromUser = true
+        )
+        _pendingHandoff.value = null
+
+        val route = NoriIntentRouter.route(userText = trimmed, explicitChip = explicitChip)
+        if (route.intent == IntentType.DOC_GEN) {
+            val docFmt = mapRouterFormatToDocFormat(route.format)
+            val lengthPreset = when (route.lengthTier) {
+                DocumentLengthTier.SHORT -> DocumentLengthPreset.SHORT
+                DocumentLengthTier.MEDIUM -> DocumentLengthPreset.MEDIUM
+                DocumentLengthTier.LONG -> DocumentLengthPreset.LONG
+            }
+            launchDocumentGeneration(
+                context = appCtx,
+                orchestrator = orchestrator,
+                sessionId = sessionId,
+                topic = trimmed,
+                format = docFmt,
+                length = lengthPreset,
+                templatePath = templatePath,
+                templateName = templateName,
+                styleGuideId = styleGuideId,
+                targetSectionsOverride = route.requestedSlides ?: route.requestedPages
+            )
+            return
+        }
+
+        // CHAT path (with optional Layer 3 ambiguous handoff pill)
+        val suggestedPill = if (!route.suggestedActionLabel.isNullOrBlank()) {
+            PendingHandoffPill(
+                sessionId = sessionId,
+                label = route.suggestedActionLabel,
+                suggestedFormat = route.suggestedFormat ?: DocumentFormat.DOCX,
+                sourcePrompt = trimmed
+            )
+        } else null
+
+        launchChatTurn(
+            context = appCtx,
+            sessionId = sessionId,
+            handoffCandidate = suggestedPill
+        )
+    }
+
+    fun triggerHandoffToDocument(
+        context: Context,
+        orchestrator: NoriDocumentOrchestrator,
+        pill: PendingHandoffPill,
+        templatePath: String?,
+        templateName: String?,
+        styleGuideId: String?
+    ) {
+        _pendingHandoff.value = null
+        launchDocumentGeneration(
+            context = context.applicationContext,
+            orchestrator = orchestrator,
+            sessionId = pill.sessionId,
+            topic = pill.sourcePrompt,
+            format = mapRouterFormatToDocFormat(pill.suggestedFormat),
+            length = DocumentLengthPreset.SHORT,
+            templatePath = templatePath,
+            templateName = templateName,
+            styleGuideId = styleGuideId,
+            targetSectionsOverride = null
+        )
+    }
+
+    private fun launchChatTurn(
+        context: Context,
+        sessionId: String,
+        handoffCandidate: PendingHandoffPill?
+    ) {
+        val appCtx = context.applicationContext
+        val currentSession = _sessions.value.find { it.id == sessionId } ?: return
+        val rawTurns = currentSession.messages
+            .filter { !it.isSystemNotice && it.text.isNotBlank() }
+            .map { TurnMessage(if (it.sender == "USER") "user" else "model", it.text) }
+        val historyTurns = LlamaRepository.filterInferenceHistory(rawTurns, WELCOME_MESSAGE)
+
+        _isChatStreaming.value = true
+        _streamingSessionId.value = sessionId
+        _streamingText.value = ""
+
+        NoriInferenceService.registerPauseCancelHandlers(
+            onPause = { LlamaRepository.cancelGeneration() },
+            onCancel = { LlamaRepository.cancelGeneration() }
+        )
+
+        NoriInferenceService.launchManagedJob(
+            context = appCtx,
+            label = "Gemma IT · Chat",
+            role = ModelRole.CHAT
+        ) {
+            val bufferLock = Any()
+            val tokenBuffer = StringBuilder(256)
+            var dirty = false
+
+            // Token coalescing ticker: emits StringBuilder snapshot every 65 ms (~15 fps)
+            val coalesceJob = launch {
+                while (isActive) {
+                    delay(COALESCE_INTERVAL_MS)
+                    val snapshot = synchronized(bufferLock) {
+                        if (dirty) {
+                            dirty = false
+                            tokenBuffer.toString()
+                        } else null
+                    }
+                    if (snapshot != null) {
+                        _streamingText.value = snapshot
+                    }
+                }
+            }
+
+            try {
+                LlamaRepository.generateChatStream(
+                    history = historyTurns,
+                    role = ModelRole.CHAT
+                ).collect { chunk ->
+                    synchronized(bufferLock) {
+                        tokenBuffer.append(chunk)
+                        dirty = true
+                    }
+                }
+                coalesceJob.cancel()
+                val finalText = synchronized(bufferLock) { tokenBuffer.toString() }.trim()
+                val committed = finalText.ifBlank { "Sin respuesta del motor." }
+                appendMessageToSession(
+                    context = appCtx,
+                    sessionId = sessionId,
+                    msg = ChatMessageData(
+                        sender = "NORI",
+                        text = committed,
+                        isSystemNotice = finalText.isBlank()
+                    )
+                )
+                if (handoffCandidate != null && finalText.isNotBlank()) {
+                    _pendingHandoff.value = handoffCandidate
+                }
+            } catch (_: CancellationException) {
+                coalesceJob.cancel()
+                val partial = synchronized(bufferLock) { tokenBuffer.toString() }.trim()
+                appendMessageToSession(
+                    context = appCtx,
+                    sessionId = sessionId,
+                    msg = ChatMessageData(
+                        sender = "NORI",
+                        text = if (partial.isNotBlank()) partial else "[Generación detenida]",
+                        isSystemNotice = partial.isBlank()
+                    )
+                )
+            } catch (e: Exception) {
+                coalesceJob.cancel()
+                appendMessageToSession(
+                    context = appCtx,
+                    sessionId = sessionId,
+                    msg = ChatMessageData(
+                        sender = "NORI",
+                        text = "Error de motor: ${e.localizedMessage ?: "Fallo de inferencia"}",
+                        isSystemNotice = true
+                    )
+                )
+            } finally {
+                _isChatStreaming.value = false
+                _streamingSessionId.value = null
+                _streamingText.value = ""
+            }
+        }
+    }
+
+    fun launchDocumentGeneration(
+        context: Context,
+        orchestrator: NoriDocumentOrchestrator,
+        sessionId: String = _activeSessionId.value,
+        topic: String,
+        format: NoriDocFormat,
+        length: DocumentLengthPreset,
+        templatePath: String? = null,
+        templateName: String? = null,
+        styleGuideId: String? = null,
+        targetSectionsOverride: Int? = null
+    ) {
+        val appCtx = context.applicationContext
+        ensureInitialized(appCtx)
+        val effectiveSessionId = sessionId.ifBlank { _sessions.value.firstOrNull()?.id ?: "" }
+
+        // Build compact chat briefing from recent turns for CHAT -> DOCUMENT handoff
+        val pool = LlamaRepository.ensurePoolInitialized(appCtx)
+        val recentTurns = _sessions.value.find { it.id == effectiveSessionId }
+            ?.messages
+            ?.filter { !it.isSystemNotice && it.text.isNotBlank() }
+            ?.map { TurnMessage(if (it.sender == "USER") "user" else "model", it.text) }
+            .orEmpty()
+        val briefing = pool.buildChatBriefing(recentTurns, maxTurns = 4)
+
+        NoriInferenceService.registerPauseCancelHandlers(
+            onPause = { orchestrator.pauseActiveJob() },
+            onCancel = { orchestrator.cancelActiveJob() }
+        )
+
+        NoriInferenceService.launchManagedJob(
+            context = appCtx,
+            label = "Nori-Muda · ${format.displayLabel}",
+            role = ModelRole.DOCUMENT
+        ) {
+            val req = DocumentGenerationRequest(
+                topic = topic,
+                format = format,
+                length = length,
+                templatePath = templatePath,
+                templateName = templateName,
+                styleGuideId = styleGuideId,
+                chatBriefing = briefing,
+                targetSectionsOverride = targetSectionsOverride
+            )
+            val result = orchestrator.generateDocument(req)
+            handleOrchestrationResult(appCtx, effectiveSessionId, result)
+        }
+    }
+
+    fun resumeCheckpoint(
+        context: Context,
+        orchestrator: NoriDocumentOrchestrator,
+        jobId: String,
+        title: String
+    ) {
+        val appCtx = context.applicationContext
+        ensureInitialized(appCtx)
+        val effectiveSessionId = _activeSessionId.value.ifBlank { _sessions.value.firstOrNull()?.id ?: "" }
+
+        NoriInferenceService.registerPauseCancelHandlers(
+            onPause = { orchestrator.pauseActiveJob() },
+            onCancel = { orchestrator.cancelActiveJob() }
+        )
+        NoriInferenceService.launchManagedJob(
+            context = appCtx,
+            label = "Reanudando ${title.take(28)}",
+            role = ModelRole.DOCUMENT,
+            jobId = jobId
+        ) {
+            val result = orchestrator.resumeFromCheckpoint(jobId)
+            handleOrchestrationResult(appCtx, effectiveSessionId, result)
+        }
+    }
+
+    private fun handleOrchestrationResult(
+        appCtx: Context,
+        effectiveSessionId: String,
+        result: DocumentOrchestrationResult
+    ) {
+        when (result) {
+            is DocumentOrchestrationResult.Completed -> {
+                val card = EmbeddedDocumentCardData(
+                    sessionId = effectiveSessionId,
+                    docId = result.docId,
+                    title = result.meta.title,
+                    format = result.meta.format,
+                    pageCount = result.meta.pageCount,
+                    wordCount = result.meta.wordCount,
+                    ragSources = result.ragSources
+                )
+                _embeddedDocCards.value = _embeddedDocCards.value + card
+                appendMessageToSession(
+                    context = appCtx,
+                    sessionId = effectiveSessionId,
+                    msg = ChatMessageData(
+                        sender = "NORI",
+                        text = "Documento generado: \"${result.meta.title}\" (${result.meta.format.displayLabel}, ${result.meta.pageCount} págs, ${result.meta.wordCount} palabras).",
+                        isSystemNotice = false
+                    )
+                )
+            }
+            is DocumentOrchestrationResult.Paused -> {
+                appendMessageToSession(
+                    context = appCtx,
+                    sessionId = effectiveSessionId,
+                    msg = ChatMessageData(
+                        sender = "NORI",
+                        text = "Documento pausado con checkpoint (${result.checkpoint.currentSectionIndex}/${result.checkpoint.totalSections}): ${result.reason}. Puedes reanudarlo en la pestaña Documentos.",
+                        isSystemNotice = true
+                    )
+                )
+            }
+            is DocumentOrchestrationResult.InsufficientEvidence -> {
+                appendMessageToSession(
+                    context = appCtx,
+                    sessionId = effectiveSessionId,
+                    msg = ChatMessageData(
+                        sender = "NORI",
+                        text = "Evidencia RAG insuficiente para completar sin inventar datos. Adjunta una fuente (.docx/.txt/.csv) sobre: ${result.missingTopics.joinToString(", ")}.",
+                        isSystemNotice = true
+                    )
+                )
+            }
+            is DocumentOrchestrationResult.Failed -> {
+                appendMessageToSession(
+                    context = appCtx,
+                    sessionId = effectiveSessionId,
+                    msg = ChatMessageData(
+                        sender = "NORI",
+                        text = "Error generando documento: ${result.reason}",
+                        isSystemNotice = true
+                    )
+                )
+            }
+        }
+    }
+
+    fun stopActiveGeneration(context: Context, orchestrator: NoriDocumentOrchestrator) {
+        orchestrator.cancelActiveJob()
+        NoriInferenceService.cancelActiveTask(context.applicationContext)
+    }
+
+    fun attachFileUriAsync(
+        context: Context,
+        orchestrator: NoriDocumentOrchestrator,
+        uri: android.net.Uri,
+        onFeedback: (String) -> Unit
+    ) {
+        val appCtx = context.applicationContext
+        ioScope.launch {
+            val outcome = orchestrator.attachments.addAttachment(appCtx, uri)
+            bumpAttachmentsRevision()
+            val msg = when (outcome) {
+                is IngestOutcome.Success ->
+                    "Fuente adjuntada: ${outcome.source.filename} (${outcome.source.chunkCount} fragmentos RAG)"
+                is IngestOutcome.UnsupportedDeferred -> outcome.message
+                is IngestOutcome.Error -> outcome.message
+            }
+            withContext(Dispatchers.Main) {
+                onFeedback(msg)
+            }
+        }
+    }
+
+    fun exportCardAndRun(
+        context: Context,
+        orchestrator: NoriDocumentOrchestrator,
+        docId: String,
+        extension: String,
+        share: Boolean
+    ) {
+        val appCtx = context.applicationContext
+        ioScope.launch {
+            val snap = orchestrator.documents.load(docId)
+            if (snap == null) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(appCtx, "No se encontró el documento", Toast.LENGTH_SHORT).show()
+                }
+                return@launch
+            }
+            val res = NoriFileActions.exportSnapshotToFile(appCtx, snap, extension, docId)
+            withContext(Dispatchers.Main) {
+                res.fold(
+                    onSuccess = { file ->
+                        if (share) {
+                            NoriFileActions.shareFile(context, file)
+                        } else {
+                            NoriFileActions.openFile(context, file)
+                        }
+                    },
+                    onFailure = { err ->
+                        Toast.makeText(appCtx, "Error exportando .$extension: ${err.message}", Toast.LENGTH_LONG).show()
+                    }
+                )
+            }
+        }
+    }
+
+    private fun mapRouterFormatToDocFormat(fmt: DocumentFormat?): NoriDocFormat {
+        return when (fmt) {
+            DocumentFormat.XLSX -> NoriDocFormat.XLSX
+            DocumentFormat.PPTX -> NoriDocFormat.PPTX
+            else -> NoriDocFormat.DOCX
+        }
+    }
+}
 
 @Composable
 fun ChatScreen(
     repository: LlamaRepository,
-    themeMode: KofuThemeMode = KofuThemeMode.DARK,
+    orchestrator: NoriDocumentOrchestrator = NoriDocumentOrchestrator.getInstance(LocalContext.current),
+    themeMode: KofuThemeMode = KofuThemeMode.OLED_BLACK,
     onChangeThemeMode: (KofuThemeMode) -> Unit = {},
     fontScale: KofuFontScale = KofuFontScale.STANDARD,
-    onChangeFontScale: (KofuFontScale) -> Unit = {}
+    onChangeFontScale: (KofuFontScale) -> Unit = {},
+    selectedTemplatePath: String? = null,
+    selectedTemplateName: String? = null,
+    selectedStyleGuideId: String? = null,
+    onSelectTemplate: (String?, String?) -> Unit = { _, _ -> },
+    onSelectStyleGuide: (String?) -> Unit = {},
+    onOpenEditor: (String) -> Unit = {},
+    onNavigateToModels: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val uiScope = rememberCoroutineScope() // Used ONLY for UI drawer animation, NEVER for model loading or inference!
     val listState = rememberLazyListState()
     val colors = LocalKofuColors.current
     val currentFontScale = LocalKofuFontScale.current
-
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
 
-    // Persistencia y gestión de sesiones de chat (caché local en disco)
-    val sessions = remember {
-        mutableStateListOf<ChatSession>().apply {
-            addAll(ChatCacheManager.loadSessions(context))
-        }
+    LaunchedEffect(Unit) {
+        NoriChatHub.ensureInitialized(context)
     }
 
-    var activeSessionId by remember {
-        mutableStateOf(sessions.firstOrNull()?.id ?: UUID.randomUUID().toString())
+    val pool = remember(context) { repository.ensurePoolInitialized(context) }
+    val poolState by pool.poolState.collectAsState()
+    val poolBindings by pool.bindingsFlow.collectAsState()
+    val debugMetrics by repository.debugMetricsFlow.collectAsState()
+    val downloadState by ModelDownloadService.downloadState.collectAsState()
+    val docProgress by orchestrator.progress.collectAsState()
+    val serviceStatus by NoriInferenceService.taskStatus.collectAsState()
+
+    val sessions by NoriChatHub.sessions.collectAsState()
+    val activeSessionId by NoriChatHub.activeSessionId.collectAsState()
+    val isChatStreaming by NoriChatHub.isChatStreaming.collectAsState()
+    val streamingSessionId by NoriChatHub.streamingSessionId.collectAsState()
+    val coalescedStreamText by NoriChatHub.streamingText.collectAsState()
+    val allEmbeddedCards by NoriChatHub.embeddedDocCards.collectAsState()
+    val pendingHandoff by NoriChatHub.pendingHandoff.collectAsState()
+    val attachmentsRevision by NoriChatHub.attachmentsRevision.collectAsState()
+
+    val attachedSources: List<AttachedSource> = remember(attachmentsRevision) {
+        orchestrator.attachments.listAttachments()
     }
 
-    val currentSession = sessions.find { it.id == activeSessionId } ?: sessions.firstOrNull() ?: run {
-        val newS = ChatSession(
-            title = "Conversación inicial",
-            messages = mutableListOf(
-                ChatMessageData(sender = "KOFU", text = WELCOME_MESSAGE, isSystemNotice = true)
+    val currentSession = remember(sessions, activeSessionId) {
+        sessions.find { it.id == activeSessionId } ?: sessions.firstOrNull()
+    }
+    val sessionMessages = remember(currentSession) {
+        currentSession?.messages?.map {
+            ChatMessage(
+                id = it.id,
+                sender = if (it.sender == "USER") MessageSender.USER else MessageSender.KOFU,
+                text = it.text,
+                isSystemNotice = it.isSystemNotice || it.text == WELCOME_MESSAGE
             )
-        )
-        sessions.add(newS)
-        ChatCacheManager.saveSessionsAsync(context, sessions)
-        newS
+        } ?: listOf(ChatMessage(sender = MessageSender.KOFU, text = WELCOME_MESSAGE, isSystemNotice = true))
+    }
+    val sessionCards = remember(allEmbeddedCards, currentSession?.id) {
+        allEmbeddedCards.filter { it.sessionId == currentSession?.id }
     }
 
-    val messages = remember(currentSession.id) {
-        mutableStateListOf<ChatMessage>().apply {
-            if (currentSession.messages.isEmpty()) {
-                add(ChatMessage(sender = MessageSender.KOFU, text = WELCOME_MESSAGE, isSystemNotice = true))
-            } else {
-                addAll(currentSession.messages.map {
-                    ChatMessage(
-                        id = it.id,
-                        sender = if (it.sender == "USER") MessageSender.USER else MessageSender.KOFU,
-                        text = it.text,
-                        isSystemNotice = it.isSystemNotice || it.text == WELCOME_MESSAGE
-                    )
-                })
-            }
-        }
-    }
-
-    var inputText by remember { mutableStateOf("") }
-    var isSending by remember { mutableStateOf(false) }
-    var activeGenerationJob by remember { mutableStateOf<Job?>(null) }
-    var activePendingId by remember { mutableStateOf<String?>(null) }
-
+    var inputText by rememberSaveable { mutableStateOf("") }
+    var selectedChip by rememberSaveable { mutableStateOf(ComposerChip.AUTO) }
     var showSettingsDialog by remember { mutableStateOf(false) }
     var showTermsDialog by remember { mutableStateOf(false) }
-    var showModelDialog by remember { mutableStateOf(false) }
+    var showTemplatePickerDialog by remember { mutableStateOf(false) }
 
-    val serverReady = repository.isModelLoaded
-    val activeBackend = repository.activeBackend
+    val isGenerating = isChatStreaming || serviceStatus.isRunning
+    val isCurrentSessionStreaming = isChatStreaming && streamingSessionId == currentSession?.id
+    val hasActiveLiveDoc = docProgress != null && serviceStatus.isRunning && serviceStatus.activeRole == ModelRole.DOCUMENT
 
-    val filePickerLauncher = rememberLauncherForActivityResult(
+    val engineReady = repository.isModelLoaded ||
+        poolState is PoolState.Ready ||
+        poolState is PoolState.Cooldown ||
+        poolState is PoolState.Generating ||
+        poolBindings.isNotEmpty()
+
+    val attachSourceLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
-        uri?.let {
-            repository.loadModel(context, it, scope)
-        }
-    }
-
-    fun persistMessages() {
-        currentSession.messages.clear()
-        currentSession.messages.addAll(
-            messages.filter { !it.isPending && it.text.isNotBlank() }.map {
-                ChatMessageData(
-                    id = it.id,
-                    sender = if (it.sender == MessageSender.USER) "USER" else "KOFU",
-                    text = it.text,
-                    isSystemNotice = it.isSystemNotice
-                )
-            }
-        )
-        currentSession.updatedAt = System.currentTimeMillis()
-        ChatCacheManager.saveSessionsAsync(context, sessions)
-    }
-
-    fun sendMessage(rawText: String) {
-        val userMsgText = rawText.trim()
-        if (userMsgText.isBlank() || isSending || !serverReady) return
-
-        isSending = true
-        inputText = ""
-
-        val userMsg = ChatMessage(sender = MessageSender.USER, text = userMsgText)
-        messages.add(userMsg)
-
-        if (currentSession.title == "Conversación inicial" || currentSession.title == "Nueva conversación") {
-            currentSession.title = if (userMsgText.length > 28) userMsgText.take(28) + "..." else userMsgText
-        }
-        persistMessages()
-
-        val pendingId = UUID.randomUUID().toString()
-        activePendingId = pendingId
-        messages.add(
-            ChatMessage(
-                id = pendingId,
-                sender = MessageSender.KOFU,
-                text = "Procesando con llama.cpp...",
-                isPending = true,
-                isSystemNotice = true
-            )
-        )
-
-        activeGenerationJob = scope.launch {
-            var accumulatedText = ""
-            try {
-                var isFirstChunk = true
-
-                val rawTurns = messages
-                    .filter { !it.isPending && !it.isSystemNotice && it.text.isNotBlank() }
-                    .map { TurnMessage(if (it.sender == MessageSender.USER) "user" else "model", it.text) }
-                val historyTurns = repository.filterInferenceHistory(rawTurns, WELCOME_MESSAGE)
-
-                repository.generateChatStream(historyTurns).collect { chunk ->
-                    if (isFirstChunk) {
-                        isFirstChunk = false
-                        accumulatedText = ""
-                    }
-                    accumulatedText += chunk
-                    val index = messages.indexOfFirst { it.id == pendingId }
-                    if (index != -1) {
-                        messages[index] = ChatMessage(
-                            id = pendingId,
-                            sender = MessageSender.KOFU,
-                            text = accumulatedText,
-                            isPending = false,
-                            isSystemNotice = false
-                        )
-                    }
-                }
-
-                if (accumulatedText.isBlank()) {
-                    val index = messages.indexOfFirst { it.id == pendingId }
-                    if (index != -1) {
-                        messages[index] = ChatMessage(
-                            id = pendingId,
-                            sender = MessageSender.KOFU,
-                            text = "Sin respuesta del motor.",
-                            isPending = false,
-                            isSystemNotice = true
-                        )
-                    }
-                }
-                persistMessages()
-            } catch (_: CancellationException) {
-                val index = messages.indexOfFirst { it.id == pendingId }
-                if (index != -1 && messages[index].isPending) {
-                    messages[index] = ChatMessage(
-                        id = pendingId,
-                        sender = MessageSender.KOFU,
-                        text = if (accumulatedText.isNotBlank()) accumulatedText else "[Generación detenida]",
-                        isPending = false,
-                        isSystemNotice = accumulatedText.isBlank()
-                    )
-                }
-                persistMessages()
-            } catch (e: Exception) {
-                android.util.Log.e("ChatScreen", "Inference error", e)
-                val index = messages.indexOfFirst { it.id == pendingId }
-                if (index != -1) {
-                    messages[index] = ChatMessage(
-                        id = pendingId,
-                        sender = MessageSender.KOFU,
-                        text = "Error de motor: ${e.localizedMessage ?: "Fallo de conexión"}",
-                        isPending = false,
-                        isSystemNotice = true
-                    )
-                }
-                persistMessages()
-            } finally {
-                if (activePendingId == pendingId) {
-                    activePendingId = null
-                    activeGenerationJob = null
-                }
-                isSending = false
+        if (uri != null) {
+            NoriChatHub.attachFileUriAsync(context, orchestrator, uri) { feedback ->
+                Toast.makeText(context, feedback, Toast.LENGTH_LONG).show()
             }
         }
     }
 
-    LaunchedEffect(messages.size, messages.lastOrNull()?.text) {
-        if (messages.isNotEmpty() && (isSending || messages.size > 1)) {
-            listState.scrollToItem(messages.size - 1)
-        }
-    }
-
-    fun createNewSession() {
-        val newS = ChatSession(
-            title = "Nueva conversación",
-            messages = mutableListOf(
-                ChatMessageData(sender = "KOFU", text = WELCOME_MESSAGE, isSystemNotice = true)
-            )
-        )
-        sessions.add(0, newS)
-        ChatCacheManager.saveSessionsAsync(context, sessions)
-        activeSessionId = newS.id
-    }
-
-    fun togglePin(session: ChatSession) {
-        val idx = sessions.indexOfFirst { it.id == session.id }
-        if (idx != -1) {
-            val updated = sessions[idx].copy(isPinned = !sessions[idx].isPinned, updatedAt = System.currentTimeMillis())
-            sessions[idx] = updated
-            ChatCacheManager.saveSessionsAsync(context, sessions)
-        }
-    }
-
-    fun toggleArchive(session: ChatSession) {
-        val idx = sessions.indexOfFirst { it.id == session.id }
-        if (idx != -1) {
-            val updated = sessions[idx].copy(isArchived = !sessions[idx].isArchived, updatedAt = System.currentTimeMillis())
-            sessions[idx] = updated
-            ChatCacheManager.saveSessionsAsync(context, sessions)
-        }
-    }
-
-    fun renameSession(session: ChatSession, newTitle: String) {
-        val trimmed = newTitle.trim()
-        if (trimmed.isBlank()) return
-        val idx = sessions.indexOfFirst { it.id == session.id }
-        if (idx != -1) {
-            sessions[idx] = sessions[idx].copy(title = trimmed, updatedAt = System.currentTimeMillis())
-            ChatCacheManager.saveSessionsAsync(context, sessions)
-        }
-    }
-
-    fun deleteSession(session: ChatSession) {
-        sessions.removeAll { it.id == session.id }
-        if (sessions.isEmpty()) {
-            val fresh = ChatSession(
-                title = "Nueva conversación",
-                messages = mutableListOf(
-                    ChatMessageData(sender = "KOFU", text = WELCOME_MESSAGE, isSystemNotice = true)
-                )
-            )
-            sessions.add(fresh)
-        }
-        ChatCacheManager.saveSessionsAsync(context, sessions)
-        if (activeSessionId == session.id) {
-            activeSessionId = sessions.first().id
+    // Scroll only on new message / card count changes (never per token!)
+    LaunchedEffect(sessionMessages.size, sessionCards.size, isCurrentSessionStreaming, hasActiveLiveDoc) {
+        val totalItems = sessionMessages.size + sessionCards.size +
+            (if (isCurrentSessionStreaming) 1 else 0) +
+            (if (hasActiveLiveDoc) 1 else 0)
+        if (totalItems > 1) {
+            listState.scrollToItem((totalItems - 1).coerceAtLeast(0))
         }
     }
 
@@ -395,286 +863,591 @@ fun ChatScreen(
         drawerContent = {
             ModalDrawerSheet(
                 drawerContainerColor = colors.surface,
-                modifier = Modifier.width(310.dp)
+                modifier = Modifier.width(305.dp)
             ) {
                 ChatsDrawerContent(
                     sessions = sessions,
-                    activeSessionId = activeSessionId,
-                    onSelectSession = { s -> activeSessionId = s.id },
-                    onNewChat = { createNewSession() },
-                    onTogglePin = { s -> togglePin(s) },
-                    onToggleArchive = { s -> toggleArchive(s) },
-                    onRenameSession = { s, title -> renameSession(s, title) },
-                    onDeleteSession = { s -> deleteSession(s) },
-                    onCloseDrawer = { scope.launch { drawerState.close() } }
+                    activeSessionId = currentSession?.id.orEmpty(),
+                    onSelectSession = { s -> NoriChatHub.selectSession(s.id) },
+                    onNewChat = { NoriChatHub.createNewSession(context) },
+                    onTogglePin = { s -> NoriChatHub.togglePin(context, s.id) },
+                    onToggleArchive = { s -> NoriChatHub.toggleArchive(context, s.id) },
+                    onRenameSession = { s, title -> NoriChatHub.renameSession(context, s.id, title) },
+                    onDeleteSession = { s -> NoriChatHub.deleteSession(context, s.id) },
+                    onCloseDrawer = { uiScope.launch { drawerState.close() } }
                 )
             }
         }
     ) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .background(colors.background)
+                .statusBarsPadding()
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-            ) {
-                // TOP BAR COMPACTA CON BOTÓN DE MENÚ LATERAL DE CHATS
-                CompactTopAppBar(
-                    serverReady = serverReady,
-                    activeBackend = activeBackend,
-                    onOpenDrawer = { scope.launch { drawerState.open() } },
-                    onOpenModelSelector = { showModelDialog = true },
-                    onOpenSettings = { showSettingsDialog = true }
-                )
+            // HEADER: Nori avatar, Active Slot Pill, DebugHud toggle, Settings
+            NoriChatTopBar(
+                poolState = poolState,
+                isDebugVisible = repository.isDebugMode,
+                onOpenDrawer = { uiScope.launch { drawerState.open() } },
+                onClickSlotPill = onNavigateToModels,
+                onToggleDebugHud = {
+                    repository.isDebugMode = !repository.isDebugMode
+                    repository.savePreferences(context)
+                },
+                onOpenSettings = { showSettingsDialog = true }
+            )
 
-                // INDICADOR DE DESCARGA EN SEGUNDO PLANO O PAUSADA/INTERRUMPIDA
-                val isDownloading = repository.isDownloadingModel
-                val isPaused = repository.isDownloadPaused || (repository.getPartialModelFile(context) != null && !repository.isModelLoaded)
-                if (isDownloading || isPaused) {
-                    Surface(
-                        color = colors.surfaceVariant,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 4.dp),
-                        shape = KofuDesignSystem.CardShape,
-                        border = androidx.compose.foundation.BorderStroke(
-                            1.dp,
-                            if (isPaused && !isDownloading) colors.accent.copy(alpha = 0.5f) else colors.divider
-                        )
+            // Download progress banner (StateFlow-backed)
+            if (downloadState.isDownloading || downloadState.isPaused) {
+                Surface(
+                    color = colors.surfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    shape = KofuDesignSystem.CardShape,
+                    border = BorderStroke(
+                        1.dp,
+                        if (downloadState.isPaused && !downloadState.isDownloading) colors.warningAccent else colors.divider
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Text(
+                                text = downloadState.statusText.ifBlank {
+                                    if (downloadState.isDownloading) "Descargando modelo..." else "Descarga pausada"
+                                },
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = repository.downloadStatusText.ifBlank {
-                                        if (isDownloading) "Descargando modelo en segundo plano..." else "Descarga en pausa. Toca Reanudar."
-                                    },
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (isPaused && !isDownloading) colors.accent else colors.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
+                                    text = "${(downloadState.progress * 100).toInt()}%",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = colors.accent
                                 )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
+                                if (downloadState.isDownloading) {
                                     Text(
-                                        text = "${(repository.downloadProgress * 100).toInt()}%",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = colors.accent
-                                    )
-                                    if (isDownloading) {
-                                        Text(
-                                            text = "Pausar",
-                                            fontSize = 10.sp,
-                                            color = colors.onSurfaceSecondary,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.clickable {
-                                                repository.pauseDownload(context)
-                                            }
-                                        )
-                                    } else {
-                                        Text(
-                                            text = "Reanudar",
-                                            fontSize = 10.sp,
-                                            color = colors.accent,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.clickable {
-                                                repository.resumeDownload(context)
-                                            }
-                                        )
-                                    }
-                                    Text(
-                                        text = "Cancelar",
+                                        text = "Pausar",
                                         fontSize = 10.sp,
-                                        color = colors.errorAccent,
+                                        color = colors.onSurfaceSecondary,
                                         fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.clickable {
-                                            repository.cancelDownload(context)
-                                        }
+                                        modifier = Modifier.clickable { repository.pauseDownload(context) }
+                                    )
+                                } else {
+                                    Text(
+                                        text = "Reanudar",
+                                        fontSize = 10.sp,
+                                        color = colors.accent,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.clickable { repository.resumeDownload(context) }
                                     )
                                 }
+                                Text(
+                                    text = "Cancelar",
+                                    fontSize = 10.sp,
+                                    color = colors.errorAccent,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.clickable { repository.cancelDownload(context) }
+                                )
                             }
-                            LinearProgressIndicator(
-                                progress = { repository.downloadProgress },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(3.dp),
-                                color = if (isPaused && !isDownloading) colors.onSurfaceSecondary else colors.accent,
-                                trackColor = colors.inputBackground
+                        }
+                        LinearProgressIndicator(
+                            progress = { downloadState.progress },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(3.dp),
+                            color = colors.accent,
+                            trackColor = colors.inputBackground
+                        )
+                    }
+                }
+            }
+
+            // Single-model fallback tip (PLAN Section 4)
+            val fallbackNotice = remember(poolState, poolBindings) { pool.getSingleModelFallbackNotice() }
+            if (fallbackNotice != null && !downloadState.isDownloading) {
+                Surface(
+                    color = colors.surfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 2.dp)
+                        .clip(KofuDesignSystem.ButtonShape)
+                        .clickable { onNavigateToModels() },
+                    shape = KofuDesignSystem.ButtonShape
+                ) {
+                    Text(
+                        text = "$fallbackNotice · Toca para abrir Modelos",
+                        fontSize = 10.sp,
+                        color = colors.onSurfaceSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            // Expanded Telemetry DebugHud
+            if (repository.isDebugMode) {
+                DebugHud(
+                    metrics = debugMetrics,
+                    isVisible = true,
+                    onClose = {
+                        repository.isDebugMode = false
+                        repository.savePreferences(context)
+                    }
+                )
+            }
+
+            // MAIN CONVERSATION STREAM
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 12.dp),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (sessionMessages.size <= 1 && sessionCards.isEmpty() && !isCurrentSessionStreaming && !hasActiveLiveDoc) {
+                        item(key = "hero") {
+                            NoriHeroCard(
+                                onPromptSelected = { prompt ->
+                                    if (engineReady) {
+                                        NoriChatHub.sendUserInput(
+                                            context = context,
+                                            orchestrator = orchestrator,
+                                            rawText = prompt,
+                                            explicitChip = selectedChip,
+                                            templatePath = selectedTemplatePath,
+                                            templateName = selectedTemplateName,
+                                            styleGuideId = selectedStyleGuideId
+                                        )
+                                    } else {
+                                        inputText = prompt
+                                    }
+                                },
+                                onOpenTerms = { showTermsDialog = true }
+                            )
+                        }
+                    } else {
+                        items(sessionMessages, key = { it.id }) { msg ->
+                            FormalChatBubble(
+                                message = msg,
+                                userBubbleColor = colors.userBubble,
+                                userBubbleText = colors.userBubbleText,
+                                kofuBubbleColor = colors.kofuBubble,
+                                kofuBubbleBorder = colors.kofuBubbleBorder,
+                                kofuTextColor = colors.kofuText,
+                                fontScale = currentFontScale
                             )
                         }
                     }
-                }
 
-                // HUD DE TELEMETRÍA (Si está activo)
-                if (repository.isDebugMode) {
-                    DebugHud(
-                        metrics = repository.debugMetrics,
-                        isVisible = true,
-                        onClose = {
-                            repository.isDebugMode = false
-                            repository.savePreferences(context)
+                    // Coalesced live chat streaming bubble (updated at ~15 fps, 0 list copies!)
+                    if (isCurrentSessionStreaming) {
+                        item(key = "active_chat_stream") {
+                            FormalChatBubble(
+                                message = ChatMessage(
+                                    id = "active_stream",
+                                    sender = MessageSender.KOFU,
+                                    text = coalescedStreamText.ifBlank { "Generando respuesta..." },
+                                    isPending = coalescedStreamText.isBlank(),
+                                    isSystemNotice = false
+                                ),
+                                userBubbleColor = colors.userBubble,
+                                userBubbleText = colors.userBubbleText,
+                                kofuBubbleColor = colors.kofuBubble,
+                                kofuBubbleBorder = colors.kofuBubbleBorder,
+                                kofuTextColor = colors.kofuText,
+                                fontScale = currentFontScale
+                            )
                         }
-                    )
-                }
+                    }
 
-                // ÁREA DE CONVERSACIÓN PRINCIPAL
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                ) {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 12.dp),
-                        contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        if (messages.size <= 1) {
-                            item {
-                                FormalHeroCard(
-                                    onPromptSelected = { prompt ->
-                                        if (serverReady) {
-                                            sendMessage(prompt)
-                                        } else {
-                                            inputText = prompt
-                                        }
-                                    },
-                                    onOpenTerms = { showTermsDialog = true }
+                    // Live Document Generation Card embedded in chat stream
+                    if (hasActiveLiveDoc && docProgress != null) {
+                        item(key = "live_doc_card") {
+                            LiveDocumentProgressCard(
+                                progress = docProgress!!,
+                                onPause = {
+                                    orchestrator.pauseActiveJob()
+                                    NoriInferenceService.pauseActiveTask(context)
+                                },
+                                onCancel = {
+                                    NoriChatHub.stopActiveGeneration(context, orchestrator)
+                                }
+                            )
+                        }
+                    }
+
+                    // Completed Embedded Document Cards in this session
+                    items(sessionCards, key = { "card_${it.id}" }) { card ->
+                        CompletedDocumentCard(
+                            card = card,
+                            onEdit = { onOpenEditor(card.docId) },
+                            onOpen = {
+                                NoriChatHub.exportCardAndRun(
+                                    context = context,
+                                    orchestrator = orchestrator,
+                                    docId = card.docId,
+                                    extension = card.format.extension,
+                                    share = false
+                                )
+                            },
+                            onPdf = {
+                                NoriChatHub.exportCardAndRun(
+                                    context = context,
+                                    orchestrator = orchestrator,
+                                    docId = card.docId,
+                                    extension = "pdf",
+                                    share = false
+                                )
+                            },
+                            onShare = {
+                                NoriChatHub.exportCardAndRun(
+                                    context = context,
+                                    orchestrator = orchestrator,
+                                    docId = card.docId,
+                                    extension = card.format.extension,
+                                    share = true
                                 )
                             }
-                        } else {
-                            items(messages, key = { it.id }) { msg ->
-                                FormalChatBubble(
-                                    message = msg,
-                                    userBubbleColor = colors.userBubble,
-                                    userBubbleText = colors.userBubbleText,
-                                    kofuBubbleColor = colors.kofuBubble,
-                                    kofuBubbleBorder = colors.kofuBubbleBorder,
-                                    kofuTextColor = colors.kofuText,
-                                    fontScale = currentFontScale
-                                )
+                        )
+                    }
+
+                    // Layer 3 Ambiguous Handoff Action Pill ("Crear Word APA 7 con esto")
+                    val handoff = pendingHandoff
+                    if (handoff != null && handoff.sessionId == currentSession?.id && !isGenerating) {
+                        item(key = "handoff_pill") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.Start
+                            ) {
+                                Surface(
+                                    color = colors.accentSoft,
+                                    shape = KofuDesignSystem.PillShape,
+                                    border = BorderStroke(1.dp, colors.accent.copy(alpha = 0.55f)),
+                                    modifier = Modifier
+                                        .clip(KofuDesignSystem.PillShape)
+                                        .clickable {
+                                            NoriChatHub.triggerHandoffToDocument(
+                                                context = context,
+                                                orchestrator = orchestrator,
+                                                pill = handoff,
+                                                templatePath = selectedTemplatePath,
+                                                templateName = selectedTemplateName,
+                                                styleGuideId = selectedStyleGuideId
+                                            )
+                                        }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.AutoAwesome,
+                                            contentDescription = null,
+                                            tint = colors.accent,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = handoff.label,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = colors.onSurface
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = "Descartar sugerencia",
+                                            tint = colors.onSurfaceMuted,
+                                            modifier = Modifier
+                                                .size(13.dp)
+                                                .clickable { NoriChatHub.dismissHandoff() }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
+            }
 
-                // BARRA DE ENTRADA
-                Surface(
-                    color = colors.surface,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .windowInsetsPadding(
-                            WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)
-                        )
-                ) {
-                    Column {
-                        HorizontalDivider(color = colors.divider, thickness = 1.dp)
+            // COMPOSER WITH QUICK FORMAT CHIPS + ATTACH + TEMPLATE PICKER
+            Surface(
+                color = colors.surface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+            ) {
+                Column {
+                    HorizontalDivider(color = colors.divider, thickness = 1.dp)
 
+                    // Attached sources & selected template chips row
+                    if (attachedSources.isNotEmpty() || selectedTemplateName != null) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            OutlinedTextField(
-                                value = inputText,
-                                onValueChange = { inputText = it },
-                                enabled = serverReady,
-                                placeholder = {
-                                    Text(
-                                        text = if (serverReady) "Enviar mensaje a Kofu..." else "Esperando conexión con el motor...",
-                                        color = colors.onSurfaceSecondary,
-                                        fontSize = currentFontScale.bodySp.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                modifier = Modifier.weight(1f),
-                                singleLine = false,
-                                maxLines = 4,
-                                shape = KofuDesignSystem.InputShape,
-                                textStyle = TextStyle(
-                                    color = colors.onSurface,
-                                    fontSize = currentFontScale.bodySp.sp,
-                                    lineHeight = (currentFontScale.bodySp + 4).sp
-                                ),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = colors.inputBackground,
-                                    unfocusedContainerColor = colors.inputBackground,
-                                    disabledContainerColor = colors.inputBackground.copy(alpha = 0.5f),
-                                    focusedTextColor = colors.onSurface,
-                                    unfocusedTextColor = colors.onSurface,
-                                    disabledTextColor = colors.onSurfaceSecondary,
-                                    focusedBorderColor = colors.inputBorderFocused,
-                                    unfocusedBorderColor = colors.inputBorder,
-                                    disabledBorderColor = colors.inputBorder.copy(alpha = 0.4f),
-                                    cursorColor = colors.accent
-                                )
-                            )
-
-                            val canSend = inputText.isNotBlank() && !isSending && serverReady
-                            val currentBtnColor by animateColorAsState(
-                                targetValue = if (isSending) colors.errorAccent else if (canSend) colors.sendButton else colors.sendButtonDisabled,
-                                animationSpec = tween(150),
-                                label = "btnColor"
-                            )
-
-                            Surface(
-                                shape = KofuDesignSystem.ButtonShape,
-                                color = currentBtnColor,
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(KofuDesignSystem.ButtonShape)
-                                    .clickable(enabled = isSending || canSend) {
-                                        if (isSending) {
-                                            repository.cancelGeneration()
-                                            activeGenerationJob?.cancel()
-                                            val pendingId = activePendingId
-                                            if (pendingId != null) {
-                                                val idx = messages.indexOfFirst { it.id == pendingId }
-                                                if (idx != -1 && messages[idx].isPending) {
-                                                    messages[idx] = ChatMessage(
-                                                        id = pendingId,
-                                                        sender = MessageSender.KOFU,
-                                                        text = "[Generación detenida]",
-                                                        isPending = false,
-                                                        isSystemNotice = true
-                                                    )
-                                                }
-                                            }
-                                            isSending = false
-                                        } else if (canSend) {
-                                            sendMessage(inputText)
-                                        }
+                            if (selectedTemplateName != null) {
+                                Surface(
+                                    color = colors.accentSoft,
+                                    shape = KofuDesignSystem.PillShape,
+                                    border = BorderStroke(1.dp, colors.divider)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Style,
+                                            contentDescription = null,
+                                            tint = colors.accent,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                        Text(
+                                            text = selectedTemplateName,
+                                            fontSize = 10.sp,
+                                            color = colors.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = "Quitar plantilla",
+                                            tint = colors.onSurfaceMuted,
+                                            modifier = Modifier
+                                                .size(12.dp)
+                                                .clickable { onSelectTemplate(null, null) }
+                                        )
                                     }
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = if (isSending) Icons.Default.Close else Icons.AutoMirrored.Filled.Send,
-                                        contentDescription = if (isSending) "Detener" else "Enviar",
-                                        tint = if (isSending) Color.White else if (canSend) colors.sendButtonText else colors.onSurfaceMuted,
-                                        modifier = Modifier.size(18.dp)
-                                    )
                                 }
+                            }
+                            attachedSources.forEach { src ->
+                                Surface(
+                                    color = colors.surfaceVariant,
+                                    shape = KofuDesignSystem.PillShape,
+                                    border = BorderStroke(1.dp, colors.divider)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.AttachFile,
+                                            contentDescription = null,
+                                            tint = colors.accentSecondary,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                        Text(
+                                            text = src.filename,
+                                            fontSize = 10.sp,
+                                            color = colors.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = "Quitar fuente",
+                                            tint = colors.onSurfaceMuted,
+                                            modifier = Modifier
+                                                .size(12.dp)
+                                                .clickable {
+                                                    orchestrator.attachments.removeAttachment(src.id)
+                                                    NoriChatHub.bumpAttachmentsRevision()
+                                                }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Quick format chips: Auto, Chat, Word APA7, Excel, PowerPoint, JSON
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ComposerChip.entries.forEach { chip ->
+                            val isSelected = selectedChip == chip
+                            Surface(
+                                color = if (isSelected) colors.accentSoft else colors.surfaceVariant,
+                                shape = KofuDesignSystem.PillShape,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isSelected) colors.accent else colors.divider
+                                ),
+                                modifier = Modifier
+                                    .clip(KofuDesignSystem.PillShape)
+                                    .clickable { selectedChip = chip }
+                            ) {
+                                Text(
+                                    text = chip.label,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = if (isSelected) colors.onSurface else colors.onSurfaceSecondary,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Input row: Attach source, Template picker, TextField, Send/Stop
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 6.dp, end = 10.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        IconButton(
+                            onClick = {
+                                attachSourceLauncher.launch(
+                                    arrayOf(
+                                        "text/plain",
+                                        "text/markdown",
+                                        "text/csv",
+                                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                        "*/*"
+                                    )
+                                )
+                            },
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AttachFile,
+                                contentDescription = "Adjuntar fuente",
+                                tint = if (attachedSources.isNotEmpty()) colors.accent else colors.onSurfaceSecondary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+
+                        IconButton(
+                            onClick = { showTemplatePickerDialog = true },
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Style,
+                                contentDescription = "Elegir plantilla",
+                                tint = if (selectedTemplateName != null) colors.accent else colors.onSurfaceSecondary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+
+                        OutlinedTextField(
+                            value = inputText,
+                            onValueChange = { inputText = it },
+                            enabled = engineReady || !isGenerating,
+                            placeholder = {
+                                Text(
+                                    text = when {
+                                        !engineReady -> "Descarga o activa un modelo en Modelos..."
+                                        selectedChip != ComposerChip.AUTO && selectedChip != ComposerChip.CHAT ->
+                                            "Tema para ${selectedChip.label}..."
+                                        else -> "Pregunta o pide un documento..."
+                                    },
+                                    color = colors.onSurfaceSecondary,
+                                    fontSize = currentFontScale.bodySp.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            modifier = Modifier.weight(1f),
+                            singleLine = false,
+                            maxLines = 4,
+                            shape = KofuDesignSystem.InputShape,
+                            textStyle = TextStyle(
+                                color = colors.onSurface,
+                                fontSize = currentFontScale.bodySp.sp,
+                                lineHeight = (currentFontScale.bodySp + 4).sp
+                            ),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = colors.inputBackground,
+                                unfocusedContainerColor = colors.inputBackground,
+                                disabledContainerColor = colors.inputBackground.copy(alpha = 0.5f),
+                                focusedTextColor = colors.onSurface,
+                                unfocusedTextColor = colors.onSurface,
+                                disabledTextColor = colors.onSurfaceSecondary,
+                                focusedBorderColor = colors.inputBorderFocused,
+                                unfocusedBorderColor = colors.inputBorder,
+                                disabledBorderColor = colors.inputBorder.copy(alpha = 0.4f),
+                                cursorColor = colors.accent
+                            )
+                        )
+
+                        val canSend = inputText.isNotBlank() && !isGenerating && engineReady
+                        val currentBtnColor by animateColorAsState(
+                            targetValue = if (isGenerating) colors.errorAccent else if (canSend) colors.sendButton else colors.sendButtonDisabled,
+                            animationSpec = tween(150),
+                            label = "sendBtnColor"
+                        )
+
+                        Surface(
+                            shape = KofuDesignSystem.ButtonShape,
+                            color = currentBtnColor,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(KofuDesignSystem.ButtonShape)
+                                .clickable(enabled = isGenerating || canSend) {
+                                    if (isGenerating) {
+                                        NoriChatHub.stopActiveGeneration(context, orchestrator)
+                                    } else if (canSend) {
+                                        val prompt = inputText
+                                        inputText = ""
+                                        NoriChatHub.sendUserInput(
+                                            context = context,
+                                            orchestrator = orchestrator,
+                                            rawText = prompt,
+                                            explicitChip = selectedChip,
+                                            templatePath = selectedTemplatePath,
+                                            templateName = selectedTemplateName,
+                                            styleGuideId = selectedStyleGuideId
+                                        )
+                                    }
+                                }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (isGenerating) Icons.Default.Stop else Icons.AutoMirrored.Filled.Send,
+                                    contentDescription = if (isGenerating) "Detener" else "Enviar",
+                                    tint = if (isGenerating) Color.White else if (canSend) colors.sendButtonText else colors.onSurfaceMuted,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
                     }
@@ -683,7 +1456,7 @@ fun ChatScreen(
         }
     }
 
-    // DIÁLOGOS
+    // Settings & Terms dialogs
     SettingsDialog(
         isOpen = showSettingsDialog,
         repository = repository,
@@ -692,13 +1465,7 @@ fun ChatScreen(
         fontScale = fontScale,
         onChangeFontScale = onChangeFontScale,
         onOpenTerms = { showTermsDialog = true },
-        onClearChat = {
-            messages.clear()
-            messages.add(ChatMessage(sender = MessageSender.KOFU, text = WELCOME_MESSAGE, isSystemNotice = true))
-            currentSession.messages.clear()
-            currentSession.messages.add(ChatMessageData(sender = "KOFU", text = WELCOME_MESSAGE, isSystemNotice = true))
-            ChatCacheManager.saveSessionsAsync(context, sessions)
-        },
+        onClearChat = { NoriChatHub.clearActiveSession(context) },
         onDismiss = { showSettingsDialog = false }
     )
 
@@ -707,21 +1474,637 @@ fun ChatScreen(
         onDismiss = { showTermsDialog = false }
     )
 
-    if (showModelDialog) {
-        FormalModelDialog(
-            repository = repository,
-            onDismiss = { showModelDialog = false },
-            onSelectCustomFile = {
-                showModelDialog = false
-                filePickerLauncher.launch(arrayOf("*/*"))
-            }
+    if (showTemplatePickerDialog) {
+        TemplateQuickPickerDialog(
+            templates = remember(showTemplatePickerDialog) { orchestrator.templates.listInstalledTemplates() },
+            styleGuides = remember(showTemplatePickerDialog) { orchestrator.templates.loadStyleGuides() },
+            selectedTemplatePath = selectedTemplatePath,
+            selectedStyleGuideId = selectedStyleGuideId,
+            onPickTemplate = { path, name ->
+                onSelectTemplate(path, name)
+                showTemplatePickerDialog = false
+            },
+            onPickGuide = { id ->
+                onSelectStyleGuide(id)
+                showTemplatePickerDialog = false
+            },
+            onDismiss = { showTemplatePickerDialog = false }
         )
     }
 }
 
-/**
- * Barra lateral (Drawer) con persistencia de conversaciones y menú de 3 puntos (Fijar, Archivar, Eliminar).
- */
+@Composable
+private fun NoriChatTopBar(
+    poolState: PoolState,
+    isDebugVisible: Boolean,
+    onOpenDrawer: () -> Unit,
+    onClickSlotPill: () -> Unit,
+    onToggleDebugHud: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    val colors = LocalKofuColors.current
+
+    val (slotText, dotColor) = when (poolState) {
+        is PoolState.Ready -> when (poolState.role) {
+            ModelRole.CHAT -> "Gemma IT · Chat" to colors.successAccent
+            ModelRole.DOCUMENT -> "Nori-Muda · Docs" to colors.warningAccent
+        }
+        is PoolState.Generating -> when (poolState.role) {
+            ModelRole.CHAT -> "Gemma IT · Chat" to colors.successAccent
+            ModelRole.DOCUMENT -> "Nori-Muda · Docs" to colors.warningAccent
+        }
+        is PoolState.Cooldown -> "Nori-Muda · Docs" to colors.warningAccent
+        is PoolState.Swapping, is PoolState.Loading -> "Cambiando…" to colors.accentSecondary
+        is PoolState.Error -> "Error motor" to colors.errorAccent
+        PoolState.Empty -> "Sin modelo" to colors.onSurfaceMuted
+    }
+
+    Surface(
+        color = colors.surface,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    IconButton(
+                        onClick = onOpenDrawer,
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Menu,
+                            contentDescription = "Historial de chats",
+                            tint = colors.onSurface,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    Image(
+                        painter = painterResource(id = R.drawable.nori_avatar),
+                        contentDescription = "Nori",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .border(1.dp, colors.divider, CircleShape)
+                    )
+
+                    Text(
+                        text = "NORI",
+                        fontWeight = FontWeight.Black,
+                        color = colors.onSurface,
+                        fontSize = 15.sp,
+                        letterSpacing = 1.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+
+                    Surface(
+                        color = colors.surfaceVariant,
+                        shape = KofuDesignSystem.PillShape,
+                        border = BorderStroke(1.dp, colors.divider),
+                        modifier = Modifier
+                            .clip(KofuDesignSystem.PillShape)
+                            .clickable { onClickSlotPill() }
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(dotColor)
+                            )
+                            Text(
+                                text = slotText,
+                                color = colors.onSurface,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    IconButton(
+                        onClick = onToggleDebugHud,
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.BugReport,
+                            contentDescription = "Alternar DebugHud",
+                            tint = if (isDebugVisible) colors.successAccent else colors.onSurfaceSecondary,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "Ajustes",
+                            tint = colors.onSurfaceSecondary,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(color = colors.divider, thickness = 1.dp)
+        }
+    }
+}
+
+@Composable
+private fun LiveDocumentProgressCard(
+    progress: DocumentJobProgress,
+    onPause: () -> Unit,
+    onCancel: () -> Unit
+) {
+    val colors = LocalKofuColors.current
+    val tpsStr = if (progress.decodeTps > 0.0) String.format(Locale.US, "%.1f tok/s", progress.decodeTps) else "-- tok/s"
+    val tempStr = progress.temperatureC?.let { String.format(Locale.US, "%.1f°C", it) } ?: progress.thermalState.label
+
+    Surface(
+        color = colors.surfaceElevated,
+        shape = KofuDesignSystem.CardShape,
+        border = BorderStroke(1.dp, colors.warningAccent.copy(alpha = 0.6f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Description,
+                        contentDescription = null,
+                        tint = colors.warningAccent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = progress.title.ifBlank { "Generando documento..." },
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = progress.format.extension.uppercase(Locale.US),
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    color = colors.accent
+                )
+            }
+
+            Text(
+                text = "${progress.phase} ${if (progress.currentHeading.isNotBlank()) "· ${progress.currentHeading}" else ""}",
+                fontSize = 11.sp,
+                color = colors.onSurfaceSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            LinearProgressIndicator(
+                progress = { progress.progressFraction.coerceIn(0.05f, 1f) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp),
+                color = colors.warningAccent,
+                trackColor = colors.inputBackground
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Sección ${progress.currentSection}/${progress.totalSections} · $tpsStr · $tempStr",
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = colors.onSurfaceSecondary
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier
+                            .clip(KofuDesignSystem.ButtonShape)
+                            .clickable { onPause() }
+                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Pause,
+                            contentDescription = "Pausar",
+                            tint = colors.onSurface,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text("Pausar", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = colors.onSurface)
+                    }
+                    Text(
+                        text = "Cancelar",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.errorAccent,
+                        modifier = Modifier
+                            .clip(KofuDesignSystem.ButtonShape)
+                            .clickable { onCancel() }
+                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompletedDocumentCard(
+    card: EmbeddedDocumentCardData,
+    onEdit: () -> Unit,
+    onOpen: () -> Unit,
+    onPdf: () -> Unit,
+    onShare: () -> Unit
+) {
+    val colors = LocalKofuColors.current
+
+    Surface(
+        color = colors.surface,
+        shape = KofuDesignSystem.CardShape,
+        border = BorderStroke(1.dp, colors.successAccent.copy(alpha = 0.55f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Description,
+                        contentDescription = null,
+                        tint = colors.successAccent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = card.title,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Surface(
+                    color = colors.accentSoft,
+                    shape = KofuDesignSystem.ButtonShape
+                ) {
+                    Text(
+                        text = card.format.extension.uppercase(Locale.US),
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        color = colors.onSurface,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+
+            Text(
+                text = "${card.format.displayLabel} · ${card.pageCount} págs · ${card.wordCount} palabras",
+                fontSize = 10.5.sp,
+                fontFamily = FontFamily.Monospace,
+                color = colors.onSurfaceSecondary
+            )
+
+            if (card.ragSources.isNotEmpty()) {
+                Text(
+                    text = "Fuentes RAG (${card.ragSources.size}): ${card.ragSources.take(3).joinToString("; ")}",
+                    fontSize = 10.sp,
+                    color = colors.onSurfaceMuted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                DocCardActionBtn(label = "Editar", icon = Icons.Default.Edit, onClick = onEdit, modifier = Modifier.weight(1f))
+                DocCardActionBtn(label = "Abrir", icon = Icons.Default.OpenInNew, onClick = onOpen, modifier = Modifier.weight(1f))
+                DocCardActionBtn(label = "PDF", icon = Icons.Default.PictureAsPdf, onClick = onPdf, modifier = Modifier.weight(1f))
+                DocCardActionBtn(label = "Compartir", icon = Icons.Default.Share, onClick = onShare, modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun DocCardActionBtn(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalKofuColors.current
+    Surface(
+        color = colors.surfaceVariant,
+        shape = KofuDesignSystem.ButtonShape,
+        border = BorderStroke(1.dp, colors.divider),
+        modifier = modifier
+            .clip(KofuDesignSystem.ButtonShape)
+            .clickable { onClick() }
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = colors.onSurface,
+                modifier = Modifier.size(13.dp)
+            )
+            Spacer(modifier = Modifier.width(3.dp))
+            Text(
+                text = label,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun TemplateQuickPickerDialog(
+    templates: List<TemplateItem>,
+    styleGuides: List<StyleGuide>,
+    selectedTemplatePath: String?,
+    selectedStyleGuideId: String?,
+    onPickTemplate: (String?, String?) -> Unit,
+    onPickGuide: (String?) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = LocalKofuColors.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "Plantilla y Guía Editorial",
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                fontFamily = FontFamily.Monospace,
+                color = colors.onSurface
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(340.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "PLANTILLAS INSTALADAS (.dotx / .potx)",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    color = colors.onSurfaceSecondary
+                )
+                Surface(
+                    color = if (selectedTemplatePath == null) colors.accentSoft else colors.surfaceVariant,
+                    shape = KofuDesignSystem.ButtonShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(KofuDesignSystem.ButtonShape)
+                        .clickable { onPickTemplate(null, null) }
+                ) {
+                    Text(
+                        text = "APA 7 Integrada (sin plantilla externa)",
+                        fontSize = 11.5.sp,
+                        color = colors.onSurface,
+                        modifier = Modifier.padding(8.dp)
+                    )
+                }
+                templates.forEach { item ->
+                    val picked = selectedTemplatePath == item.localPath
+                    Surface(
+                        color = if (picked) colors.accentSoft else colors.surfaceVariant,
+                        shape = KofuDesignSystem.ButtonShape,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(KofuDesignSystem.ButtonShape)
+                            .clickable { onPickTemplate(item.localPath, item.title) }
+                    ) {
+                        Column(modifier = Modifier.padding(8.dp)) {
+                            Text(
+                                text = item.title,
+                                fontSize = 11.5.sp,
+                                fontWeight = if (picked) FontWeight.Bold else FontWeight.Normal,
+                                color = colors.onSurface
+                            )
+                            Text(
+                                text = "${item.type.uppercase(Locale.US)} · ${item.filename}",
+                                fontSize = 9.5.sp,
+                                color = colors.onSurfaceSecondary
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = colors.divider)
+                Text(
+                    text = "GUÍAS EDITORIALES (${styleGuides.size})",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    color = colors.onSurfaceSecondary
+                )
+                styleGuides.forEach { guide ->
+                    val picked = selectedStyleGuideId == guide.id
+                    Surface(
+                        color = if (picked) colors.accentSoft else colors.surfaceVariant,
+                        shape = KofuDesignSystem.ButtonShape,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(KofuDesignSystem.ButtonShape)
+                            .clickable { onPickGuide(guide.id) }
+                    ) {
+                        Column(modifier = Modifier.padding(8.dp)) {
+                            Text(
+                                text = guide.label,
+                                fontSize = 11.5.sp,
+                                fontWeight = if (picked) FontWeight.Bold else FontWeight.Normal,
+                                color = colors.onSurface
+                            )
+                            Text(
+                                text = "${guide.format.uppercase(Locale.US)} · ${guide.requiredSections.size} secciones base",
+                                fontSize = 9.5.sp,
+                                color = colors.onSurfaceSecondary
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cerrar", color = colors.onSurface, fontSize = 12.sp)
+            }
+        },
+        containerColor = colors.surface,
+        shape = KofuDesignSystem.DialogShape
+    )
+}
+
+@Composable
+private fun NoriHeroCard(
+    onPromptSelected: (String) -> Unit,
+    onOpenTerms: () -> Unit
+) {
+    val colors = LocalKofuColors.current
+
+    Surface(
+        color = colors.surface,
+        shape = KofuDesignSystem.CardShape,
+        border = BorderStroke(1.dp, colors.divider),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.nori_avatar),
+                        contentDescription = "Nori Avatar",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .border(1.dp, colors.divider, CircleShape)
+                    )
+                    Column {
+                        val edition = KofuEditionProfile.current
+                        Text(
+                            text = "Experimento Nori v${BuildConfig.VERSION_NAME}",
+                            fontWeight = FontWeight.Bold,
+                            color = colors.onSurface,
+                            fontSize = 13.5.sp
+                        )
+                        Text(
+                            text = "${edition.badgeLabel} · Hot-Swap Dual Gemma",
+                            color = colors.onSurfaceSecondary,
+                            fontSize = 10.5.sp
+                        )
+                    }
+                }
+
+                Surface(
+                    color = colors.surfaceVariant,
+                    shape = KofuDesignSystem.ButtonShape,
+                    border = BorderStroke(1.dp, colors.divider),
+                    modifier = Modifier
+                        .clip(KofuDesignSystem.ButtonShape)
+                        .clickable { onOpenTerms() }
+                ) {
+                    Text(
+                        text = "Términos",
+                        fontSize = 10.sp,
+                        color = colors.onSurfaceSecondary,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                    )
+                }
+            }
+
+            HorizontalDivider(color = colors.divider, thickness = 1.dp)
+
+            Text(
+                text = "ACCIONES RÁPIDAS DEL ESTUDIO",
+                color = colors.onSurfaceMuted,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 0.5.sp
+            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                NORI_QUICK_PROMPTS.forEach { prompt ->
+                    Surface(
+                        color = colors.surfaceVariant,
+                        shape = KofuDesignSystem.ButtonShape,
+                        border = BorderStroke(1.dp, colors.divider),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(KofuDesignSystem.ButtonShape)
+                            .clickable { onPromptSelected(prompt) }
+                    ) {
+                        Text(
+                            text = prompt,
+                            color = colors.onSurface,
+                            fontSize = 11.5.sp,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun ChatsDrawerContent(
     sessions: List<ChatSession>,
@@ -735,11 +2118,11 @@ private fun ChatsDrawerContent(
     onCloseDrawer: () -> Unit
 ) {
     val colors = LocalKofuColors.current
-    var selectedTab by remember { mutableStateOf(0) } // 0: Activos, 1: Archivados
+    var selectedTab by remember { mutableStateOf(0) }
     var sessionToRename by remember { mutableStateOf<ChatSession?>(null) }
     var renameInput by remember { mutableStateOf("") }
 
-    val filteredSessions by remember(selectedTab) {
+    val filteredSessions by remember(sessions, selectedTab) {
         derivedStateOf {
             sessions
                 .filter { if (selectedTab == 0) !it.isArchived else it.isArchived }
@@ -754,7 +2137,6 @@ private fun ChatsDrawerContent(
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Encabezado
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -775,7 +2157,6 @@ private fun ChatsDrawerContent(
                     color = colors.onSurfaceSecondary
                 )
             }
-
             IconButton(onClick = onCloseDrawer, modifier = Modifier.size(28.dp)) {
                 Icon(
                     imageVector = Icons.Default.Close,
@@ -788,7 +2169,6 @@ private fun ChatsDrawerContent(
 
         HorizontalDivider(color = colors.divider, thickness = 1.dp)
 
-        // Botón Nueva Conversación
         Button(
             onClick = {
                 onNewChat()
@@ -801,20 +2181,11 @@ private fun ChatsDrawerContent(
             ),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Icon(
-                imageVector = Icons.Default.Add,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp)
-            )
+            Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = "Nueva Conversación",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold
-            )
+            Text(text = "Nueva Conversación", fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
 
-        // Pestañas Activos / Archivados
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -824,20 +2195,13 @@ private fun ChatsDrawerContent(
                 Surface(
                     color = if (isSelected) colors.accentSoft else colors.surfaceVariant,
                     shape = KofuDesignSystem.ButtonShape,
+                    border = BorderStroke(1.dp, if (isSelected) colors.onSurfaceSecondary else colors.divider),
                     modifier = Modifier
                         .weight(1f)
                         .clip(KofuDesignSystem.ButtonShape)
-                        .border(
-                            1.dp,
-                            if (isSelected) colors.onSurfaceSecondary else colors.divider,
-                            KofuDesignSystem.ButtonShape
-                        )
                         .clickable { selectedTab = index }
                 ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.padding(vertical = 6.dp)
-                    ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 6.dp)) {
                         Text(
                             text = tabTitle,
                             fontSize = 11.sp,
@@ -850,7 +2214,6 @@ private fun ChatsDrawerContent(
             }
         }
 
-        // Lista de chats
         if (filteredSessions.isEmpty()) {
             Box(
                 modifier = Modifier
@@ -879,14 +2242,10 @@ private fun ChatsDrawerContent(
                     Surface(
                         color = if (isActive) colors.accentSoft else colors.surfaceVariant,
                         shape = KofuDesignSystem.CardShape,
+                        border = BorderStroke(1.dp, if (isActive) colors.onSurfaceSecondary else colors.divider),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(KofuDesignSystem.CardShape)
-                            .border(
-                                1.dp,
-                                if (isActive) colors.onSurfaceSecondary else colors.divider,
-                                KofuDesignSystem.CardShape
-                            )
                             .clickable {
                                 onSelectSession(session)
                                 onCloseDrawer()
@@ -921,9 +2280,8 @@ private fun ChatsDrawerContent(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                val lastMsg = session.messages.lastOrNull()?.text ?: "Sin mensajes"
                                 Text(
-                                    text = lastMsg,
+                                    text = session.messages.lastOrNull()?.text ?: "Sin mensajes",
                                     fontSize = 10.5.sp,
                                     color = colors.onSurfaceSecondary,
                                     maxLines = 1,
@@ -949,15 +2307,8 @@ private fun ChatsDrawerContent(
                                     onDismissRequest = { menuExpanded = false }
                                 ) {
                                     DropdownMenuItem(
-                                        text = {
-                                            Text("Renombrar")
-                                        },
-                                        leadingIcon = {
-                                            Icon(
-                                                imageVector = Icons.Default.Edit,
-                                                contentDescription = null
-                                            )
-                                        },
+                                        text = { Text("Renombrar") },
+                                        leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
                                         onClick = {
                                             menuExpanded = false
                                             renameInput = session.title
@@ -965,28 +2316,18 @@ private fun ChatsDrawerContent(
                                         }
                                     )
                                     DropdownMenuItem(
-                                        text = {
-                                            Text(if (session.isPinned) "Desfijar" else "Fijar al inicio")
-                                        },
-                                        leadingIcon = {
-                                            Icon(
-                                                imageVector = Icons.Default.PushPin,
-                                                contentDescription = null,
-                                                tint = if (session.isPinned) colors.warningAccent else colors.onSurface
-                                            )
-                                        },
+                                        text = { Text(if (session.isPinned) "Desfijar" else "Fijar") },
+                                        leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) },
                                         onClick = {
                                             menuExpanded = false
                                             onTogglePin(session)
                                         }
                                     )
                                     DropdownMenuItem(
-                                        text = {
-                                            Text(if (session.isArchived) "Desarchivar" else "Archivar")
-                                        },
+                                        text = { Text(if (session.isArchived) "Desarchivar" else "Archivar") },
                                         leadingIcon = {
                                             Icon(
-                                                imageVector = if (session.isArchived) Icons.Default.Unarchive else Icons.Default.Archive,
+                                                if (session.isArchived) Icons.Default.Unarchive else Icons.Default.Archive,
                                                 contentDescription = null
                                             )
                                         },
@@ -997,15 +2338,9 @@ private fun ChatsDrawerContent(
                                     )
                                     HorizontalDivider()
                                     DropdownMenuItem(
-                                        text = {
-                                            Text("Eliminar", color = colors.errorAccent)
-                                        },
+                                        text = { Text("Eliminar", color = colors.errorAccent) },
                                         leadingIcon = {
-                                            Icon(
-                                                imageVector = Icons.Default.Delete,
-                                                contentDescription = null,
-                                                tint = colors.errorAccent
-                                            )
+                                            Icon(Icons.Default.Delete, contentDescription = null, tint = colors.errorAccent)
                                         },
                                         onClick = {
                                             menuExpanded = false
@@ -1024,29 +2359,14 @@ private fun ChatsDrawerContent(
     sessionToRename?.let { target ->
         AlertDialog(
             onDismissRequest = { sessionToRename = null },
-            title = {
-                Text(
-                    text = "Renombrar conversación",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.onSurface
-                )
-            },
+            title = { Text("Renombrar conversación", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = colors.onSurface) },
             text = {
                 OutlinedTextField(
                     value = renameInput,
                     onValueChange = { renameInput = it },
                     singleLine = true,
                     shape = KofuDesignSystem.InputShape,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.inputBackground,
-                        unfocusedContainerColor = colors.inputBackground,
-                        focusedTextColor = colors.onSurface,
-                        unfocusedTextColor = colors.onSurface,
-                        focusedBorderColor = colors.inputBorderFocused,
-                        unfocusedBorderColor = colors.inputBorder
-                    )
+                    modifier = Modifier.fillMaxWidth()
                 )
             },
             confirmButton = {
@@ -1055,13 +2375,9 @@ private fun ChatsDrawerContent(
                         onRenameSession(target, renameInput)
                         sessionToRename = null
                     },
-                    shape = KofuDesignSystem.ButtonShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.accent,
-                        contentColor = colors.sendButtonText
-                    )
+                    shape = KofuDesignSystem.ButtonShape
                 ) {
-                    Text("Guardar", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("Guardar", fontSize = 12.sp)
                 }
             },
             dismissButton = {
@@ -1075,205 +2391,6 @@ private fun ChatsDrawerContent(
     }
 }
 
-/**
- * Top App Bar formal con botón para desplegar la barra de chats.
- */
-@Composable
-private fun CompactTopAppBar(
-    serverReady: Boolean,
-    activeBackend: InferenceBackend,
-    onOpenDrawer: () -> Unit,
-    onOpenModelSelector: () -> Unit,
-    onOpenSettings: () -> Unit
-) {
-    val colors = LocalKofuColors.current
-
-    Surface(
-        color = colors.surface,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    IconButton(
-                        onClick = onOpenDrawer,
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Menu,
-                            contentDescription = "Historial de chats",
-                            tint = colors.onSurface,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-
-                    Text(
-                        text = "KOFU",
-                        fontWeight = FontWeight.Black,
-                        color = colors.onSurface,
-                        fontSize = 16.sp,
-                        letterSpacing = 1.2.sp,
-                        fontFamily = FontFamily.Monospace
-                    )
-
-                    Surface(
-                        color = colors.surfaceVariant,
-                        shape = KofuDesignSystem.ButtonShape,
-                        modifier = Modifier
-                            .clip(KofuDesignSystem.ButtonShape)
-                            .border(1.dp, colors.divider, KofuDesignSystem.ButtonShape)
-                            .clickable { onOpenModelSelector() }
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(KofuDesignSystem.ButtonShape)
-                                    .background(if (serverReady) colors.successAccent else colors.warningAccent)
-                            )
-                            Text(
-                                text = if (serverReady) {
-                                    if (activeBackend == InferenceBackend.OLLAMA_SERVER) "OLLAMA" else activeBackend.badgeLabel.uppercase()
-                                } else "OFFLINE",
-                                color = colors.onSurface,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace
-                            )
-                        }
-                    }
-                }
-
-                IconButton(
-                    onClick = onOpenSettings,
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Settings,
-                        contentDescription = "Ajustes",
-                        tint = colors.onSurfaceSecondary,
-                        modifier = Modifier.size(17.dp)
-                    )
-                }
-            }
-
-            HorizontalDivider(color = colors.divider, thickness = 1.dp)
-        }
-    }
-}
-
-/**
- * Hero Card formal, minimalista y compacta.
- */
-@Composable
-private fun FormalHeroCard(
-    onPromptSelected: (String) -> Unit,
-    onOpenTerms: () -> Unit
-) {
-    val colors = LocalKofuColors.current
-
-    Surface(
-        color = colors.surface,
-        shape = KofuDesignSystem.CardShape,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(KofuDesignSystem.CardShape)
-            .border(1.dp, colors.divider, KofuDesignSystem.CardShape)
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    val edition = KofuEditionProfile.current
-                    Text(
-                        text = "${edition.editionTitle} v${BuildConfig.VERSION_NAME}",
-                        fontWeight = FontWeight.Bold,
-                        color = colors.onSurface,
-                        fontSize = 13.5.sp
-                    )
-                    Text(
-                        text = "${edition.badgeLabel} • ${edition.aiTaskFocus}",
-                        color = colors.onSurfaceSecondary,
-                        fontSize = 10.5.sp
-                    )
-                }
-
-                Surface(
-                    color = colors.surfaceVariant,
-                    shape = KofuDesignSystem.ButtonShape,
-                    modifier = Modifier
-                        .clip(KofuDesignSystem.ButtonShape)
-                        .border(1.dp, colors.divider, KofuDesignSystem.ButtonShape)
-                        .clickable { onOpenTerms() }
-                ) {
-                    Text(
-                        text = "Términos",
-                        fontSize = 10.sp,
-                        color = colors.onSurfaceSecondary,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                    )
-                }
-            }
-
-            HorizontalDivider(color = colors.divider, thickness = 1.dp)
-
-            Text(
-                text = "CONSULTAS RECOMENDADAS",
-                color = colors.onSurfaceMuted,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
-                letterSpacing = 0.5.sp
-            )
-
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                FORMAL_QUICK_PROMPTS.forEach { prompt ->
-                    Surface(
-                        color = colors.surfaceVariant,
-                        shape = KofuDesignSystem.ButtonShape,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(KofuDesignSystem.ButtonShape)
-                            .border(1.dp, colors.divider, KofuDesignSystem.ButtonShape)
-                            .clickable { onPromptSelected(prompt) }
-                    ) {
-                        Text(
-                            text = prompt,
-                            color = colors.onSurface,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Normal,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * Burbuja de chat formal con bordes arquitectónicos (8dp) y código mono oscuro.
- */
 @Composable
 fun FormalChatBubble(
     message: ChatMessage,
@@ -1286,7 +2403,6 @@ fun FormalChatBubble(
 ) {
     val isUser = message.sender == MessageSender.USER
     val colors = LocalKofuColors.current
-    val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
 
     Row(
@@ -1297,10 +2413,8 @@ fun FormalChatBubble(
             Surface(
                 color = userBubbleColor,
                 shape = KofuDesignSystem.UserBubbleShape,
-                modifier = Modifier
-                    .widthIn(max = 300.dp)
-                    .clip(KofuDesignSystem.UserBubbleShape)
-                    .border(1.dp, colors.divider, KofuDesignSystem.UserBubbleShape)
+                border = BorderStroke(1.dp, colors.divider),
+                modifier = Modifier.widthIn(max = 300.dp)
             ) {
                 Column(modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp)) {
                     Text(
@@ -1334,10 +2448,8 @@ fun FormalChatBubble(
             Surface(
                 color = kofuBubbleColor,
                 shape = KofuDesignSystem.KofuBubbleShape,
-                modifier = Modifier
-                    .widthIn(max = 340.dp)
-                    .clip(KofuDesignSystem.KofuBubbleShape)
-                    .border(1.dp, kofuBubbleBorder, KofuDesignSystem.KofuBubbleShape)
+                border = BorderStroke(1.dp, kofuBubbleBorder),
+                modifier = Modifier.widthIn(max = 340.dp)
             ) {
                 Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
                     Row(
@@ -1346,13 +2458,12 @@ fun FormalChatBubble(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "KOFU",
+                            text = "NORI",
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace,
                             fontSize = 9.sp,
                             color = colors.onSurfaceSecondary
                         )
-
                         Text(
                             text = "Copiar",
                             color = colors.onSurfaceMuted,
@@ -1362,7 +2473,7 @@ fun FormalChatBubble(
                             modifier = Modifier
                                 .clip(KofuDesignSystem.ButtonShape)
                                 .clickable {
-                                    clipboard.setText(AnnotatedString(message.text))
+                                    NoriFileActions.copyToClipboard(context, "Nori", message.text)
                                     Toast.makeText(context, "Copiado", Toast.LENGTH_SHORT).show()
                                 }
                                 .padding(horizontal = 3.dp, vertical = 1.dp)
@@ -1392,12 +2503,10 @@ fun FormalFormattedContent(
     pulseAlpha: Float,
     fontScale: KofuFontScale
 ) {
-    val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val colors = LocalKofuColors.current
     val codeBlockRegex = remember { Regex("```([a-zA-Z0-9_-]*)\\n?([\\s\\S]*?)```") }
 
-    // Si durante el streaming hay un bloque de código abierto sin cerrar, lo cerramos virtualmente para renderizarlo inmediatamente
     val isUnclosedCodeBlock = text.contains("```") && (text.split("```").size % 2 == 0)
     val renderText = if (isUnclosedCodeBlock) "$text\n```" else text
 
@@ -1433,9 +2542,8 @@ fun FormalFormattedContent(
             Surface(
                 shape = KofuDesignSystem.ButtonShape,
                 color = colors.codeBlockBackground,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, colors.codeBlockBorder, KofuDesignSystem.ButtonShape)
+                border = BorderStroke(1.dp, colors.codeBlockBorder),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(8.dp)) {
                     Row(
@@ -1444,7 +2552,7 @@ fun FormalFormattedContent(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = lang.uppercase(),
+                            text = lang.uppercase(Locale.US),
                             color = colors.onSurfaceSecondary,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
@@ -1459,7 +2567,7 @@ fun FormalFormattedContent(
                             modifier = Modifier
                                 .clip(KofuDesignSystem.ButtonShape)
                                 .clickable {
-                                    clipboard.setText(AnnotatedString(code))
+                                    NoriFileActions.copyToClipboard(context, "Código", code)
                                     Toast.makeText(context, "Código copiado", Toast.LENGTH_SHORT).show()
                                 }
                                 .padding(horizontal = 4.dp, vertical = 2.dp)
@@ -1489,220 +2597,4 @@ fun FormalFormattedContent(
             }
         }
     }
-}
-
-/**
- * Diálogo formal para selector de modelos.
- */
-@Composable
-private fun FormalModelDialog(
-    repository: LlamaRepository,
-    onDismiss: () -> Unit,
-    onSelectCustomFile: () -> Unit
-) {
-    val colors = LocalKofuColors.current
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var diskStateRevision by remember { mutableStateOf(0) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = "Modelos Disponibles",
-                fontWeight = FontWeight.Bold,
-                color = colors.onSurface,
-                fontSize = 16.sp,
-                fontFamily = FontFamily.Monospace
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (repository.ollamaAvailableModels.isNotEmpty()) {
-                    Text(
-                        text = "SERVIDOR OLLAMA",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        color = colors.onSurfaceSecondary
-                    )
-
-                    repository.ollamaAvailableModels.forEach { oModel ->
-                        val isCurrent = repository.ollamaModel == oModel &&
-                            repository.isModelLoaded &&
-                            repository.activeBackend == InferenceBackend.OLLAMA_SERVER
-                        Surface(
-                            color = if (isCurrent) colors.accentSoft else colors.surfaceVariant,
-                            shape = KofuDesignSystem.CardShape,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(KofuDesignSystem.CardShape)
-                                .border(
-                                    1.dp,
-                                    if (isCurrent) colors.onSurfaceSecondary else colors.divider,
-                                    KofuDesignSystem.CardShape
-                                )
-                                .clickable {
-                                    repository.ollamaModel = oModel
-                                    repository.currentModelName = oModel
-                                    repository.activeBackend = InferenceBackend.OLLAMA_SERVER
-                                    repository.isModelLoaded = true
-                                    repository.savePreferences(context)
-                                    onDismiss()
-                                }
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = oModel,
-                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                    fontSize = 12.sp,
-                                    color = colors.onSurface,
-                                    fontFamily = FontFamily.Monospace
-                                )
-                                if (isCurrent) {
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = null,
-                                        tint = colors.onSurface,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                Text(
-                    text = "MODELOS NATIVOS ARM64 (llama.cpp)",
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                    color = colors.onSurfaceSecondary
-                )
-
-                repository.AVAILABLE_MODELS.forEach { modelOpt ->
-                    val isSelected = modelOpt.id == repository.selectedModel.id
-                    val downloadedSize = remember(modelOpt.id, diskStateRevision) {
-                        repository.getDownloadedModelSizeLabel(context, modelOpt)
-                    }
-                    val isDownloaded = downloadedSize != null
-
-                    Surface(
-                        color = if (isSelected) colors.accentSoft else colors.surfaceVariant,
-                        shape = KofuDesignSystem.CardShape,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(KofuDesignSystem.CardShape)
-                            .border(
-                                1.dp,
-                                if (isSelected) colors.onSurfaceSecondary else colors.divider,
-                                KofuDesignSystem.CardShape
-                            )
-                            .clickable {
-                                repository.switchModel(context, modelOpt, scope) {
-                                    repository.downloadModel(context, modelOpt)
-                                }
-                                onDismiss()
-                            }
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(
-                                        text = modelOpt.shortName,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                        fontSize = 12.sp,
-                                        color = colors.onSurface
-                                    )
-                                    if (isDownloaded) {
-                                        Text(
-                                            text = "DESCARGADO",
-                                            fontSize = 8.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            fontFamily = FontFamily.Monospace,
-                                            color = colors.successAccent
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = modelOpt.name,
-                                    fontSize = 10.sp,
-                                    color = colors.onSurfaceSecondary
-                                )
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = downloadedSize ?: modelOpt.sizeLabel,
-                                    fontSize = 10.sp,
-                                    color = colors.onSurfaceSecondary,
-                                    fontFamily = FontFamily.Monospace
-                                )
-                                if (isDownloaded) {
-                                    IconButton(
-                                        onClick = {
-                                            if (repository.deleteDownloadedModel(context, modelOpt)) {
-                                                diskStateRevision++
-                                                Toast.makeText(
-                                                    context,
-                                                    "Modelo eliminado: ${modelOpt.shortName}",
-                                                    Toast.LENGTH_SHORT
-                                                ).show()
-                                            }
-                                        },
-                                        modifier = Modifier.size(26.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Delete,
-                                            contentDescription = "Eliminar modelo",
-                                            tint = colors.errorAccent,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = onDismiss,
-                shape = KofuDesignSystem.ButtonShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.accent,
-                    contentColor = colors.sendButtonText
-                )
-            ) {
-                Text("Cerrar", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onSelectCustomFile) {
-                Text("Cargar archivo", color = colors.onSurfaceSecondary, fontSize = 12.sp)
-            }
-        },
-        containerColor = colors.surface,
-        shape = KofuDesignSystem.DialogShape
-    )
 }

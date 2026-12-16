@@ -2,7 +2,6 @@
 
 #include <android/log.h>
 #include <fcntl.h>
-#include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <cstring>
@@ -58,11 +57,12 @@ bool ModelLoader::load(const std::string& filepath) {
     }
 
     if (!parse_metadata(filepath, header_buf, static_cast<size_t>(bytes_read))) {
-        LOGW("Archivo verificado pero metadatos no reconocidos con precisión");
+        LOGE("Cabecera mágica no reconocida o corrupta para: %s", filepath.c_str());
+        return false;
     }
 
-    LOGI("Cabecera de modelo validada exitosamente: %s (%zu MB)",
-         metadata_.filename.c_str(), metadata_.file_size / (1024 * 1024));
+    LOGI("Cabecera de modelo validada exitosamente: %s (%zu MB, formato=%d)",
+         metadata_.filename.c_str(), metadata_.file_size / (1024 * 1024), static_cast<int>(metadata_.format));
     return metadata_.is_valid;
 }
 
@@ -85,11 +85,12 @@ bool ModelLoader::load_fd(int fd, size_t size, const std::string& name) {
     }
 
     if (!parse_metadata(name, header_buf, static_cast<size_t>(bytes_read))) {
-        LOGW("FD verificado pero metadatos no reconocidos con precisión");
+        LOGE("Cabecera mágica no reconocida o corrupta para FD=%d (%s)", fd, name.c_str());
+        return false;
     }
 
-    LOGI("Cabecera de modelo validada vía FD: %s (%zu MB)",
-         metadata_.filename.c_str(), metadata_.file_size / (1024 * 1024));
+    LOGI("Cabecera de modelo validada vía FD: %s (%zu MB, formato=%d)",
+         metadata_.filename.c_str(), metadata_.file_size / (1024 * 1024), static_cast<int>(metadata_.format));
     return metadata_.is_valid;
 }
 
@@ -98,6 +99,7 @@ void ModelLoader::unload() {
 }
 
 bool ModelLoader::parse_metadata(const std::string& filepath, const uint8_t* header, size_t header_size) {
+    (void)filepath;
     if (!header || header_size < 4) return false;
 
     if (check_gguf_magic(header, header_size, metadata_)) {
@@ -107,29 +109,17 @@ bool ModelLoader::parse_metadata(const std::string& filepath, const uint8_t* hea
         return true;
     }
 
-    std::string lower = filepath;
-    std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
-    if (lower.ends_with(".gguf")) {
-        metadata_.format = ModelFormat::GGUF;
-        metadata_.is_valid = true;
-        return true;
-    }
-    if (lower.ends_with(".litertlm") || lower.ends_with(".tflite") || lower.ends_with(".task")) {
-        metadata_.format = ModelFormat::LITERT;
-        metadata_.is_valid = true;
-        return true;
-    }
-
+    metadata_.format = ModelFormat::UNKNOWN;
+    metadata_.is_valid = false;
     return false;
 }
 
 bool ModelLoader::check_gguf_magic(const uint8_t* data, size_t size, ModelMetadata& out) {
-    if (size < 8) return false;
-    // Magic: GGUF = 0x46554747 (GGUF en little endian)
+    if (!data || size < 8) return false;
+    // Magic: "GGUF" en offset 0 (0x46554747 little-endian)
     if (data[0] == 'G' && data[1] == 'G' && data[2] == 'U' && data[3] == 'F') {
         out.format = ModelFormat::GGUF;
         out.is_valid = true;
-        // Version uint32 (lectura segura con memcpy para evitar fallos de alineación en ARM)
         uint32_t version = 0;
         std::memcpy(&version, data + 4, sizeof(version));
         out.version = version;
@@ -149,15 +139,35 @@ bool ModelLoader::check_gguf_magic(const uint8_t* data, size_t size, ModelMetada
 }
 
 bool ModelLoader::check_litert_magic(const uint8_t* data, size_t size, ModelMetadata& out) {
-    if (size < 8) return false;
-    // FlatBuffers / LiteRT: offset 4 contiene 'TFL3'
-    if (data[4] == 'T' && data[5] == 'F' && data[6] == 'L' && data[7] == '3') {
+    if (!data || size < 4) return false;
+
+    // 1. LiteRT-LM (.litertlm): 8 bytes "LITERTLM" (4C 49 54 45 52 54 4C 4D) en offset 0
+    if (size >= 8 && std::memcmp(data, "LITERTLM", 8) == 0) {
+        out.format = ModelFormat::LITERT;
+        out.is_valid = true;
+        out.version = 1;
+        LOGI("Cabecera LiteRT-LM detectada (LITERTLM offset 0)");
+        return true;
+    }
+
+    // 2. LiteRT / TFLite FlatBuffers (.tflite): "TFL3" en offset 4
+    if (size >= 8 && data[4] == 'T' && data[5] == 'F' && data[6] == 'L' && data[7] == '3') {
         out.format = ModelFormat::LITERT;
         out.is_valid = true;
         out.version = 3;
-        LOGI("Cabecera LiteRT FlatBuffers detectada (TFL3)");
+        LOGI("Cabecera LiteRT FlatBuffers detectada (TFL3 offset 4)");
         return true;
     }
+
+    // 3. MediaPipe / LiteRT Task bundle (.task): ZIP magic PK\x03\x04 en offset 0
+    if (data[0] == 0x50 && data[1] == 0x4B && data[2] == 0x03 && data[3] == 0x04) {
+        out.format = ModelFormat::LITERT;
+        out.is_valid = true;
+        out.version = 2;
+        LOGI("Cabecera LiteRT Task bundle detectada (PK\\x03\\x04 offset 0)");
+        return true;
+    }
+
     return false;
 }
 

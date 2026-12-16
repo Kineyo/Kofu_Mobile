@@ -59,8 +59,8 @@ object ChatCacheManager {
                 title = "Conversación inicial",
                 messages = mutableListOf(
                     ChatMessageData(
-                        sender = "KOFU",
-                        text = "Inferencia local activa con llama.cpp ARM64. Modelo listo para consultas.",
+                        sender = "NORI",
+                        text = "Estudio Móvil Nori listo. Conversa con Gemma IT o crea documentos APA 7, Excel y PowerPoint 100% offline.",
                         isSystemNotice = true
                     )
                 )
@@ -119,8 +119,8 @@ object ChatCacheManager {
                     title = "Conversación inicial",
                     messages = mutableListOf(
                         ChatMessageData(
-                            sender = "KOFU",
-                            text = "Inferencia local activa con llama.cpp ARM64. Modelo listo para consultas.",
+                            sender = "NORI",
+                            text = "Estudio Móvil Nori listo. Conversa con Gemma IT o crea documentos APA 7, Excel y PowerPoint 100% offline.",
                             isSystemNotice = true
                         )
                     )

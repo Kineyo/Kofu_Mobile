@@ -1,0 +1,121 @@
+name: CI — Experimento Nori
+
+on:
+  push:
+    branches:
+      - experimento-nori
+      - main
+  pull_request:
+    branches:
+      - experimento-nori
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit-tests:
+    name: Unit Tests (5nm LiteRT + 7nm Stub)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
+          cache-dependency-path: |
+            Kofu_Assistant/**/*.gradle*
+            Kofu_Assistant/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Configure Android SDK (API 35)
+        run: |
+          mkdir -p /home/runner/.android /home/runner/.config/.android
+          sudo chown -R runner:runner /home/runner "$ANDROID_SDK_ROOT" || true
+          echo "y" | ${ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager \
+            "platforms;android-35" \
+            "build-tools;35.0.0" || true
+
+      - name: Make Gradle Wrapper Executable
+        run: chmod +x Kofu_Assistant/gradlew
+
+      - name: Run JVM Unit Tests
+        run: |
+          cd Kofu_Assistant
+          ./gradlew testNode5nmDebugUnitTest testNode7nmDebugUnitTest --no-daemon --stacktrace
+
+      - name: Upload Test Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nori-unit-test-reports
+          path: |
+            Kofu_Assistant/app/build/test-results/
+            Kofu_Assistant/app/build/reports/tests/
+          retention-days: 7
+
+  native-debug-build:
+    name: Native C++20 & Debug APK (node5nm)
+    needs: unit-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
+          cache-dependency-path: |
+            Kofu_Assistant/**/*.gradle*
+            Kofu_Assistant/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Setup Android NDK
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r26b
+          link-to-sdk: true
+
+      - name: Configure Android SDK, CMake & NDK
+        run: |
+          mkdir -p /home/runner/.android /home/runner/.config/.android
+          sudo chown -R runner:runner /home/runner "$ANDROID_SDK_ROOT" || true
+          echo "y" | ${ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "cmake;3.22.1" \
+            "ndk;26.1.10909125" || true
+
+      - name: Make Gradle Wrapper Executable
+        run: chmod +x Kofu_Assistant/gradlew
+
+      - name: Build Debug APK (node5nm)
+        run: |
+          cd Kofu_Assistant
+          ./gradlew assembleNode5nmDebug --no-daemon --stacktrace
+
+      - name: Verify 16 KB Page Alignment
+        run: |
+          ZIPALIGN="${ANDROID_SDK_ROOT}/build-tools/35.0.0/zipalign"
+          "$ZIPALIGN" -c -P 16 4 Kofu_Assistant/app/build/outputs/apk/node5nm/debug/app-node5nm-debug.apk
+
+      - name: Upload CI Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: nori-ci-node5nm-debug-apk
+          path: Kofu_Assistant/app/build/outputs/apk/node5nm/debug/app-node5nm-debug.apk
+          retention-days: 7

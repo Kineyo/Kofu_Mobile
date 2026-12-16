@@ -1,11 +1,12 @@
-name: Build & Release Kofu Mobile (3 Silicon Editions)
+name: Build & Release Experimento Nori (3 Silicon Editions)
 
 on:
   push:
     branches:
-      - main
+      - experimento-nori
     tags:
-      - '*'
+      - 'nori-*'
+      - 'v*'
   workflow_dispatch:
 
 permissions:
@@ -35,19 +36,23 @@ jobs:
           ndk-version: r26b
           link-to-sdk: true
 
-      - name: Configure Android SDK and Permissions
+      - name: Configure Android SDK (API 35) and Permissions
         run: |
           mkdir -p /home/runner/.android /home/runner/.config/.android
           sudo chown -R runner:runner /home/runner "$ANDROID_SDK_ROOT" || true
-          echo "y" | ${ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager "cmake;3.22.1" "ndk;26.1.10909125" || true
+          echo "y" | ${ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "cmake;3.22.1" \
+            "ndk;26.1.10909125" || true
 
       - name: Make Gradle Wrapper Executable
         run: chmod +x Kofu_Assistant/gradlew
 
-      - name: Run Unit Tests & 500-Question RAG Stress Suite
+      - name: Run Unit Tests (5nm LiteRT + 7nm Legacy Stub)
         run: |
           cd Kofu_Assistant
-          ./gradlew testNode5nmDebugUnitTest --no-daemon --stacktrace
+          ./gradlew testNode5nmDebugUnitTest testNode7nmDebugUnitTest --no-daemon --stacktrace
 
       - name: Build 3 Silicon Edition APKs (7nm Legacy / 5nm Mainstream / <5nm Frontier)
         run: |
@@ -59,34 +64,44 @@ jobs:
             assembleNode5nmDebug \
             --no-daemon --stacktrace
 
+      - name: Verify 16 KB Page Alignment (Android 15+)
+        run: |
+          ZIPALIGN="${ANDROID_SDK_ROOT}/build-tools/35.0.0/zipalign"
+          if [ -x "$ZIPALIGN" ]; then
+            "$ZIPALIGN" -c -P 16 4 Kofu_Assistant/app/build/outputs/apk/node5nm/release/app-node5nm-release.apk
+            "$ZIPALIGN" -c -P 16 4 Kofu_Assistant/app/build/outputs/apk/frontierSub5nm/release/app-frontierSub5nm-release.apk
+          else
+            echo "zipalign 35.0.0 not found at $ZIPALIGN; skipping alignment check"
+          fi
+
       - name: Organize Release Artifacts
         run: |
           mkdir -p build-artifacts
-          VERSION_TAG="${GITHUB_REF_NAME:-v2.1.5}"
+          RAW_TAG="${GITHUB_REF_NAME:-v3.0.0}"
+          VERSION_TAG="${RAW_TAG#nori-}"
 
-          # 1. Edición 7nm Legacy (Android 5.0–7.x, ARMv8.0-A universal, Síntesis & Consulta Factual Rápida)
+          # 1. Edición 7nm Legacy (Android 5.0–7.x, ARMv8.0-A universal, llama.cpp fallback)
           APK_7NM="Kofu_Assistant/app/build/outputs/apk/node7nm/release/app-node7nm-release.apk"
           if [ -f "$APK_7NM" ]; then
-            cp "$APK_7NM" "build-artifacts/Kofu_Assistant-${VERSION_TAG}-7nm-Android5-7-arm64-v8a-release.apk"
+            cp "$APK_7NM" "build-artifacts/nori-${VERSION_TAG}-7nm-Android5-7-arm64-v8a-release.apk"
           fi
 
-          # 2. Edición 5nm Mainstream (Android 8.0–15.0, ARMv8.2-A DotProd+FP16, Ingeniería & Código)
+          # 2. Edición 5nm Mainstream (Android 8.0–15.0, ARMv8.2-A DotProd+FP16 + LiteRT-LM GPU)
           APK_5NM="Kofu_Assistant/app/build/outputs/apk/node5nm/release/app-node5nm-release.apk"
           if [ -f "$APK_5NM" ]; then
-            cp "$APK_5NM" "build-artifacts/Kofu_Assistant-${VERSION_TAG}-5nm-Android8-15-arm64-v8a-release.apk"
-            cp "$APK_5NM" "build-artifacts/app-release.apk"
+            cp "$APK_5NM" "build-artifacts/nori-${VERSION_TAG}-5nm-Android8-15-arm64-v8a-release.apk"
           fi
 
-          # 3. Edición <5nm Frontier Flagship (Android 16+, ARMv8.6-A/ARMv9 i8mm, Razonamiento Profundo)
+          # 3. Edición <5nm Frontier Flagship (Android 14+, ARMv8.6-A/ARMv9 i8mm + LiteRT-LM GPU)
           APK_FRONTIER="Kofu_Assistant/app/build/outputs/apk/frontierSub5nm/release/app-frontierSub5nm-release.apk"
           if [ -f "$APK_FRONTIER" ]; then
-            cp "$APK_FRONTIER" "build-artifacts/Kofu_Assistant-${VERSION_TAG}-Frontier-Sub5nm-Android16-arm64-v8a-release.apk"
+            cp "$APK_FRONTIER" "build-artifacts/nori-${VERSION_TAG}-frontier-Android14plus-arm64-v8a-release.apk"
           fi
 
           # 4. APK Debug 5nm para pruebas ADB / Consola
           APK_5NM_DBG="Kofu_Assistant/app/build/outputs/apk/node5nm/debug/app-node5nm-debug.apk"
           if [ -f "$APK_5NM_DBG" ]; then
-            cp "$APK_5NM_DBG" "build-artifacts/Kofu_Assistant-${VERSION_TAG}-5nm-Android8-15-arm64-v8a-debug.apk"
+            cp "$APK_5NM_DBG" "build-artifacts/nori-${VERSION_TAG}-5nm-Android8-15-arm64-v8a-debug.apk"
           fi
 
           # Generar sumas de verificación SHA-256
@@ -97,7 +112,7 @@ jobs:
       - name: Upload Artifacts to Workflow
         uses: actions/upload-artifact@v4
         with:
-          name: kofu-mobile-3-editions-apks
+          name: experimento-nori-3-editions-apks
           path: build-artifacts/*
           retention-days: 14
 
@@ -105,7 +120,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          name: "Kofu Mobile ${{ github.ref_name }} [3 Ediciones Edge]"
+          name: "Experimento Nori ${{ github.ref_name }} [3 Ediciones Edge]"
           tag_name: ${{ github.ref_name }}
           draft: false
           prerelease: false

@@ -25,7 +25,7 @@ enum class SiliconEdition(
 ) {
     NODE_7NM_LEGACY(
         code = "7NM_LEGACY",
-        editionTitle = "Kofu 7nm Legacy",
+        editionTitle = "Experimento Nori 7nm Legacy",
         badgeLabel = "7nm • API 21+",
         androidRange = "Android 5.0–7.x",
         aiTaskFocus = "Síntesis Ultraligera, Triaje Rápido y Consulta Factual Offline",
@@ -36,11 +36,11 @@ enum class SiliconEdition(
         maxRagChunks = 1,
         maxRagContextChars = 280,
         maxInMemoryMessages = 100,
-        defaultSystemPrompt = "Eres Kofu (Edición 7nm Ultraligera). Tu especialidad es síntesis rápida, clasificación y respuestas factuales directas. Responde siempre en máximo 3 oraciones concisas en español usando el contexto verificado."
+        defaultSystemPrompt = "Eres Nori (Edición 7nm Ultraligera). Tu especialidad es síntesis rápida, clasificación y respuestas factuales directas. Responde siempre en máximo 3 oraciones concisas en español usando el contexto verificado."
     ),
     NODE_5NM_MAINSTREAM(
         code = "5NM_MAINSTREAM",
-        editionTitle = "Kofu 5nm Mainstream",
+        editionTitle = "Experimento Nori 5nm Mainstream",
         badgeLabel = "5nm • API 26–35",
         androidRange = "Android 8.0–15.0",
         aiTaskFocus = "Ingeniería de Software, Código y Asistencia Técnica Multidisciplinaria",
@@ -51,11 +51,11 @@ enum class SiliconEdition(
         maxRagChunks = 2,
         maxRagContextChars = 480,
         maxInMemoryMessages = 250,
-        defaultSystemPrompt = "Eres Kofu (Edición 5nm Ingeniería & Código). Tu especialidad es programación en C++20/Kotlin/Python, arquitectura de sistemas y asistencia técnica precisa en español."
+        defaultSystemPrompt = "Eres Nori (Edición 5nm Ingeniería & Código). Tu especialidad es programación en C++20/Kotlin/Python, arquitectura de sistemas y asistencia técnica precisa en español."
     ),
     FRONTIER_SUB5NM(
         code = "FRONTIER_SUB5NM",
-        editionTitle = "Kofu <5nm Frontier Flagship",
+        editionTitle = "Experimento Nori <5nm Frontier Flagship",
         badgeLabel = "<5nm • API 36+",
         androidRange = "Android 16+ Frontera",
         aiTaskFocus = "Razonamiento Profundo, Ciencia Avanzada y Contexto Extendido",
@@ -66,7 +66,7 @@ enum class SiliconEdition(
         maxRagChunks = 3,
         maxRagContextChars = 720,
         maxInMemoryMessages = 400,
-        defaultSystemPrompt = "Eres Kofu (Edición <5nm Frontier Flagship). Tu especialidad es razonamiento lógico profundo, demostraciones científicas/matemáticas y arquitectura avanzada con análisis estructurado paso a paso en español."
+        defaultSystemPrompt = "Eres Nori (Edición <5nm Frontier Flagship). Tu especialidad es razonamiento lógico profundo, demostraciones científicas/matemáticas y arquitectura avanzada con análisis estructurado paso a paso en español."
     );
 }
 

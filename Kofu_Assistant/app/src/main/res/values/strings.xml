@@ -1,6 +1,8 @@
 <resources>
-    <string name="app_name">Kofu Assistant</string>
-    <string name="kofu_subtitle_ready">Motor local activo</string>
+    <string name="app_name">Experimento Nori</string>
+    <string name="kofu_subtitle_ready">Estudio offline activo</string>
     <string name="kofu_calm_mode_badge">🧘 Modo Calma</string>
-    <string name="kofu_input_placeholder">Escribe un mensaje a Kofu...</string>
+    <string name="kofu_input_placeholder">Escribe a Nori o pide un documento...</string>
+    <string name="nori_notification_channel_name">Generación de documentos Nori</string>
+    <string name="nori_notification_channel_desc">Mantiene la generación local de documentos activa incluso con la pantalla apagada.</string>
 </resources>

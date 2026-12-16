@@ -10,6 +10,7 @@ import com.kofu.assistant.data.rag.HallucinationGuard
 import com.kofu.assistant.data.rag.KofuBenchmark500Suite
 import com.kofu.assistant.data.rag.KofuRagDatabase
 import com.kofu.assistant.data.rag.RagDomain
+import com.kofu.assistant.data.rag.SessionAttachmentIndex
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -132,5 +133,35 @@ class KofuRagAnd500StressTest {
         assertEquals(RagDomain.CHITCHAT, DynamicDomainRouter.classify("Muchas gracias"))
         assertEquals(RagDomain.CS_PROGRAMMING, DynamicDomainRouter.classify("Explica punteros y std::unique_ptr en C++20"))
         assertEquals(RagDomain.AI_EDGE, DynamicDomainRouter.classify("Cómo funciona el fallback NPU GPU CPU en Snapdragon llama.cpp"))
+    }
+
+    @Test
+    fun `combined KBIN 518 docs plus shards plus session attachments fuse via RRF`() {
+        val kbinCandidates = listOf(
+            File("src/main/assets/rag/kofu_rag_wiki_alpaca.kbin"),
+            File("app/src/main/assets/rag/kofu_rag_wiki_alpaca.kbin")
+        )
+        val kbinFile = kbinCandidates.firstOrNull { it.exists() }
+            ?: error("No se encontró kofu_rag_wiki_alpaca.kbin")
+
+        val db = KofuRagDatabase.createInMemoryForTest(
+            jsonStream = openShardsStream(),
+            kbinStream = kbinFile.inputStream()
+        )
+        assertEquals("KBIN debe cargar exactamente 518 docs", 518, db.getKbinDocumentCount())
+        assertTrue("Base combinada (KBIN + shards) debe tener >= 570 docs", db.getDocumentCount() >= 570)
+
+        val attachments = SessionAttachmentIndex()
+        attachments.addRawTextSource(
+            "notas_laboratorio.txt",
+            "El prototipo Nori-Adreno obtuvo 48.2 tok/s con cuantización INT4 y temperatura estable de 37.8 grados."
+        )
+
+        val hits = db.searchHybrid(
+            query = "prototipo Nori-Adreno 48.2 tok/s temperatura",
+            topK = 5,
+            attachmentIndex = attachments
+        )
+        assertTrue("La búsqueda híbrida RRF debe incluir el adjunto de sesión", hits.any { it.sourceKind == "USER_ATTACHMENT" })
     }
 }
