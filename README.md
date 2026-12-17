@@ -5,7 +5,9 @@
 </p>
 
 <p align="center">
-  <a href="https://huggingface.co/shebxyd/Nori-Gemma3-1B-Muda-RAG"><img src="https://img.shields.io/badge/🤗%20Hugging%20Face-shebxyd%2FNori--Gemma3--1B--Muda--RAG-yellow?style=for-the-badge" alt="Hugging Face Model"></a>
+  <a href="https://huggingface.co/shebxyd/kofu-v2-edge"><img src="https://img.shields.io/badge/🤗%20Chat-shebxyd%2Fkofu--v2--edge-yellow?style=for-the-badge" alt="Hugging Face Chat Model"></a>
+  <a href="https://huggingface.co/shebxyd/gemma-3-270m-muda-rag"><img src="https://img.shields.io/badge/🤗%20Docs-shebxyd%2Fgemma--3--270m--muda--rag-yellow?style=for-the-badge" alt="Hugging Face Docs Model"></a>
+  <a href="https://huggingface.co/datasets/shebxyd/pure-knowledge-distilled"><img src="https://img.shields.io/badge/🤗%20RAG%20DB-shebxyd%2Fpure--knowledge--distilled-yellow?style=for-the-badge" alt="Hugging Face RAG Dataset"></a>
   <img src="https://img.shields.io/badge/Version-v3.0.0%20%5BNori%5D-brightgreen?style=for-the-badge" alt="Version 3.0.0">
   <img src="https://img.shields.io/badge/Backend-LiteRT--LM%20%7C%20C%2B%2B20%20NDK%20r26-00599C?style=for-the-badge&logo=cplusplus&logoColor=white" alt="LiteRT-LM and C++20 NDK">
   <img src="https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose">
@@ -13,7 +15,7 @@
   <img src="https://img.shields.io/badge/Office-DOCX%20APA7%20%7C%20XLSX%20%7C%20PPTX%20%7C%20PDF-FF6F00?style=for-the-badge" alt="Office Studio">
   <img src="https://img.shields.io/badge/Privacy-100%25%20On--Device-10B981?style=for-the-badge&logo=shield&logoColor=white" alt="Privacy">
   <img src="https://img.shields.io/badge/Architecture-ARM64--v8a-0091BD?style=for-the-badge&logo=arm&logoColor=white" alt="ARM64">
-  <img src="https://img.shields.io/badge/License-MIT-00f5d4?style=for-the-badge&logoColor=black" alt="MIT License">
+  <img src="https://img.shields.io/badge/License-GPLv3-00f5d4?style=for-the-badge&logoColor=black" alt="GNU GPL v3.0 License">
 </p>
 
 ---
@@ -28,8 +30,8 @@
 
 Experimento Nori coordina dos roles especializados a través de `ModelPoolManager` y el enrutador de intención `NoriIntentRouter`:
 
-1. **Slot 1 — Chat (`ModelRole.CHAT`, Gemma 3 1B-IT):** Conversación fluida, lluvia de ideas, aclaración de requisitos y revisión de documentos.
-2. **Slot 2 — Documentos (`ModelRole.DOCUMENT`, [`shebxyd/gemma-3-270m-muda-rag`](https://huggingface.co/shebxyd/gemma-3-270m-muda-rag)):** Modelo compacto (~170 MB Q4_K_M) entrenado como motor RAG mudo con formato `<ctx>...</ctx>\n<q>...</q>\n<ans>` — cero muletillas conversacionales, extracción directa, abstención estricta `NO_DATA` y salida JSON (con soporte opcional para modelos 1B Nori-Muda en [`shebxyd/Nori-Gemma3-1B-Muda-RAG`](https://huggingface.co/shebxyd/Nori-Gemma3-1B-Muda-RAG)).
+1. **Slot 1 — Chat (`ModelRole.CHAT`, [`shebxyd/kofu-v2-edge`](https://huggingface.co/shebxyd/kofu-v2-edge)):** Modelo conversacional Gemma 2 2B (`kofu-v2-edge-q4_k_m.gguf`, ~1.6 GB) optimizado para conversación fluida en español, lluvia de ideas, aclaración de requisitos y revisión de documentos.
+2. **Slot 2 — Documentos (`ModelRole.DOCUMENT`, [`shebxyd/gemma-3-270m-muda-rag`](https://huggingface.co/shebxyd/gemma-3-270m-muda-rag)):** Modelo compacto (~170 MB Q4_K_M) entrenado como motor RAG mudo con formato `<ctx>...</ctx>\n<q>...</q>\n<ans>` conectado a la base de conocimiento [`shebxyd/pure-knowledge-distilled`](https://huggingface.co/datasets/shebxyd/pure-knowledge-distilled) (`nori_pure_knowledge_rag.kbin`) — cero muletillas conversacionales, extracción directa, abstención estricta `NO_DATA` y salida JSON (con soporte opcional para modelos 1B Nori-Muda en [`shebxyd/Nori-Gemma3-1B-Muda-RAG`](https://huggingface.co/shebxyd/Nori-Gemma3-1B-Muda-RAG)).
 
 ### Motores y Estrategias de *Hot-Swap*
 * **`LiteRT-LM` GPU (`Backend.GPU` Adreno):** Prioridad #1 en dispositivos `node5nm` y `frontierSub5nm`, con un único `Engine` GPU activo en el proceso y cachés aislados por modelo (`cacheDir/litert/<modelId>/`).
@@ -79,5 +81,5 @@ El APK universal (`nori-v3.0.0-universal-arm64-v8a-release.apk`) y `SHA256SUMS.t
 
 ## 📄 Licencia
 
-Este proyecto está distribuido bajo la licencia **MIT**. Consulta el archivo [`LICENSE`](LICENSE) para más detalles.
+Este proyecto está distribuido bajo la licencia **GNU General Public License v3.0 (GPL-3.0)**. Consulta el archivo [`LICENSE`](LICENSE) para más detalles.
 Los pesos de los modelos Gemma se rigen por los [Términos de Uso de Google Gemma](https://ai.google.dev/gemma/terms).

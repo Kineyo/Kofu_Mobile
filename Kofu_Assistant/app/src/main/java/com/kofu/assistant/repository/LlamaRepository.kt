@@ -200,15 +200,16 @@ object LlamaRepository {
     private val supportedExtensions = listOf(".litertlm", ".task", ".tflite", ".bin", ".gguf")
 
     /**
-     * Catalog of Nori Dual-Slot models (Chat = Gemma 3 1B-IT, Document = Gemma 3 270M Muda-RAG
-     * from shebxyd/gemma-3-270m-muda-rag) plus optional 1B Nori-Muda & legacy options.
+     * Catalog of Nori Dual-Slot models (Chat = shebxyd/kofu-v2-edge, Document = Gemma 3 270M Muda-RAG
+     * from shebxyd/gemma-3-270m-muda-rag connected to shebxyd/pure-knowledge-distilled RAG)
+     * plus optional 1B Nori-Muda & legacy options.
      */
     val AVAILABLE_MODELS = listOf(
         ModelOption(
             id = "gemma3-270m-muda-rag",
             name = "Gemma 3 270M Muda-RAG (Docs · GGUF)",
             shortName = "Gemma 3 270M Muda",
-            description = "Slot Documentos recomendado (shebxyd/gemma-3-270m-muda-rag, Q4_K_M ~170 MB). Motor RAG mudo sin muletillas, extracción directa, abstención NO_DATA y salida JSON.",
+            description = "Slot Documentos recomendado (shebxyd/gemma-3-270m-muda-rag, Q4_K_M ~170 MB) conectado a shebxyd/pure-knowledge-distilled. Motor RAG mudo sin muletillas, extracción directa, abstención NO_DATA y salida JSON.",
             fileName = "gemma-3-270m-muda-rag-q4_k_m.gguf",
             downloadUrl = "https://huggingface.co/shebxyd/gemma-3-270m-muda-rag/resolve/main/gemma-3-270m-muda-rag-q4_k_m.gguf",
             sizeLabel = "~170 MB",
@@ -223,12 +224,12 @@ object LlamaRepository {
             id = "gemma3-1b-it-litert",
             name = "Gemma 3 1B-IT (Chat · LiteRT GPU)",
             shortName = "Gemma 3 1B LiteRT",
-            description = "Slot Chat recomendado para Snapdragon Adreno GPU (.litertlm INT4). Conversación rápida y fluida offline.",
+            description = "Slot Chat alternativo para Snapdragon Adreno GPU (.litertlm INT4). Conversación rápida y fluida offline.",
             fileName = "gemma3-1b-it-int4.litertlm",
             downloadUrl = "https://huggingface.co/shebxyd/Nori-Gemma3-1B-Muda-RAG/resolve/main/gemma3-1b-it-int4.litertlm",
             sizeLabel = "~550 MB",
             isGemma4 = false,
-            isRecommended = true,
+            isRecommended = false,
             minBytes = 420_000_000L,
             sha256 = "",
             role = ModelRole.CHAT,
@@ -258,7 +259,7 @@ object LlamaRepository {
             downloadUrl = "https://huggingface.co/shebxyd/Nori-Gemma3-1B-Muda-RAG/resolve/main/gemma-3-1b-it-q4_k_m.gguf",
             sizeLabel = "~720 MB",
             isGemma4 = false,
-            isRecommended = true,
+            isRecommended = false,
             minBytes = 550_000_000L,
             sha256 = "",
             role = ModelRole.CHAT,
@@ -297,14 +298,14 @@ object LlamaRepository {
         ),
         ModelOption(
             id = "kofu-v2",
-            name = "Nori Edge 2B (Gemma 2 2B)",
-            shortName = "Gemma 2 2B",
-            description = "Modelo GGUF clásico equilibrado en español para chat general ARMv8.",
+            name = "Kofu v2 Edge 2B (Chat · GGUF)",
+            shortName = "Kofu v2 Edge",
+            description = "Slot Chat recomendado (shebxyd/kofu-v2-edge, Gemma 2 2B Q4_K_M ~1.6 GB). Conversación fluida en español, lógica de programación y razonamiento offline ARMv8.",
             fileName = "kofu-v2-edge-q4_k_m.gguf",
             downloadUrl = "https://huggingface.co/shebxyd/kofu-v2-edge/resolve/main/kofu-v2-edge-q4_k_m.gguf",
             sizeLabel = "~1.6 GB",
             isGemma4 = false,
-            isRecommended = false,
+            isRecommended = true,
             minBytes = 1_400_000_000L,
             sha256 = "",
             role = ModelRole.CHAT,
@@ -343,11 +344,11 @@ object LlamaRepository {
     )
 
     var selectedModel: ModelOption by mutableStateOf(
-        AVAILABLE_MODELS.find { it.id == "gemma3-1b-it-gguf" } ?: AVAILABLE_MODELS.first()
+        AVAILABLE_MODELS.find { it.id == "kofu-v2" } ?: AVAILABLE_MODELS.first()
     )
 
     var selectedChatModel: ModelOption by mutableStateOf(
-        AVAILABLE_MODELS.find { it.id == "gemma3-1b-it-litert" } ?: AVAILABLE_MODELS.first()
+        AVAILABLE_MODELS.find { it.id == "kofu-v2" } ?: AVAILABLE_MODELS.first()
     )
 
     var selectedDocumentModel: ModelOption by mutableStateOf(
@@ -390,8 +391,8 @@ object LlamaRepository {
     fun getModelPoolOrNull(): ModelPoolManager? = poolInstance
 
     fun getRecommendedChatModel(preferLiteRt: Boolean = isLiteRtAvailable()): ModelOption {
-        val id = if (preferLiteRt) "gemma3-1b-it-litert" else "gemma3-1b-it-gguf"
-        return AVAILABLE_MODELS.find { it.id == id } ?: AVAILABLE_MODELS.first { it.role == ModelRole.CHAT }
+        return AVAILABLE_MODELS.find { it.id == "kofu-v2" }
+            ?: AVAILABLE_MODELS.first { it.role == ModelRole.CHAT }
     }
 
     fun getRecommendedDocumentModel(preferLiteRt: Boolean = isLiteRtAvailable()): ModelOption {
